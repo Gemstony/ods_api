@@ -47,8 +47,10 @@ class NotificationService
             // In-app is always included. SMS is included by default, but
             // assignment notifications can opt out to avoid charging for
             // repeated rider reassignments.
+            // SMS must be opt-in at the call site. The old merge began with
+            // ['in_app', 'sms'], which silently defeated sendSms: false.
             $channels = array_values(array_unique([
-                ...$channels,
+                ...array_filter($channels, fn (string $channel) => $channel !== 'sms'),
                 'in_app',
                 ...($sendSms ? ['sms'] : []),
             ]));
@@ -83,9 +85,10 @@ class NotificationService
         array $data = [],
         array $channels = ['in_app', 'sms'],
         ?string $priority = null,
+        bool $sendSms = true,
     ): void {
         foreach ($users as $user) {
-            $this->notify($user, $type, $title, $body, $data, $channels, $priority);
+            $this->notify($user, $type, $title, $body, $data, $channels, $priority, $sendSms);
         }
     }
 
@@ -203,6 +206,14 @@ class NotificationService
         $rider = $delivery->rider;
 
         if ($rider !== null) {
+            // The rider app/in-app task list updates on every reassignment,
+            // but SMS is only a first-assignment wake-up. Retries after an
+            // unanswered offer must not create another paid SMS per attempt.
+            $hasPriorAssignmentNotice = Notification::query()
+                ->where('type', NotificationType::DeliveryAssigned->value)
+                ->where('data->delivery_id', $delivery->id)
+                ->exists();
+
             $this->notify(
                 user: $rider,
                 type: NotificationType::DeliveryAssigned,
@@ -213,6 +224,7 @@ class NotificationService
                     $this->deliveryPayload($delivery),
                     "ODS: Delivery {$delivery->tracking_id} assigned to you. Open the ODS app and accept it.",
                 ),
+                sendSms: ! $hasPriorAssignmentNotice,
             );
         }
     }
@@ -226,6 +238,7 @@ class NotificationService
             'The rider for '.$delivery->tracking_id.' has accepted and will '
             .'pick up the package shortly.',
             "ODS: Rider accepted delivery {$delivery->tracking_id}. Pickup is next.",
+            sendSms: false,
         );
     }
 
@@ -238,6 +251,7 @@ class NotificationService
             'Your package '.$delivery->tracking_id.' has been picked up '
             .'and is en route.',
             "ODS: Package {$delivery->tracking_id} was picked up and is on the way.",
+            sendSms: false,
         );
 
         if ($delivery->isSend()) {
@@ -298,6 +312,7 @@ class NotificationService
                 $this->deliveryPayload($delivery),
                 "ODS: Package {$delivery->tracking_id} is at the branch, ready for rider pickup.",
             ),
+            sendSms: false,
         );
     }
 
@@ -375,7 +390,7 @@ class NotificationService
         // If the dispute named a specific user, they should know too.
         if ($dispute->against_user_id !== null) {
             $against = User::find($dispute->against_user_id);
-            if ($against !== null) {
+            if ($against !== null) {              
                 $targets[] = $against;
             }
         }
@@ -408,6 +423,7 @@ class NotificationService
         string $title,
         ?string $body,
         ?string $smsMessage = null,
+        bool $sendSms = true,
     ): void {
         $distributor = User::find($delivery->distributor_id);
         if ($distributor === null) {
@@ -422,6 +438,7 @@ class NotificationService
             data: $smsMessage === null
                 ? $this->deliveryPayload($delivery)
                 : $this->smsData($this->deliveryPayload($delivery), $smsMessage),
+            sendSms: $sendSms,
         );
     }
 

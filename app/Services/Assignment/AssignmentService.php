@@ -4,6 +4,7 @@ namespace App\Services\Assignment;
 
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\Notification;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -359,6 +360,15 @@ class AssignmentService
             $deliveries = $query->get();
 
             foreach ($deliveries as $delivery) {
+                // A queued assignment SMS must not go out after its offer has
+                // expired and the delivery has moved to another rider.
+                Notification::query()
+                    ->where('user_id', $delivery->rider_id)
+                    ->where('type', 'delivery.assigned')
+                    ->where('status', Notification::STATUS_PENDING)
+                    ->where('data->delivery_id', $delivery->id)
+                    ->update(['expires_at' => now()]);
+
                 $rider = User::query()->lockForUpdate()->find($delivery->rider_id);
 
                 $delivery->update([
