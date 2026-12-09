@@ -38,7 +38,7 @@ class EnsureRoleTest extends TestCase
     {
         $owner = User::factory()->role(Role::OWNER)->create();
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($owner))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($owner))
             ->getJson('/test/owner-only')
             ->assertStatus(200)
             ->assertJsonPath('ok', true);
@@ -48,16 +48,16 @@ class EnsureRoleTest extends TestCase
     {
         $manager = User::factory()->role(Role::MANAGER)->create();
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($manager))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($manager))
             ->getJson('/test/owner-or-manager')
             ->assertStatus(200);
     }
 
-    public function test_receiver_passes_manager_or_receiver_route(): void
+    public function test_receiver_passes_legacy_receiver_route(): void
     {
         $receiver = User::factory()->role(Role::RECEIVER)->create();
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($receiver))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($receiver))
             ->getJson('/test/manager-or-receiver')
             ->assertStatus(200);
     }
@@ -67,7 +67,7 @@ class EnsureRoleTest extends TestCase
     {
         $manager = User::factory()->role(Role::MANAGER)->create();
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($manager))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($manager))
             ->getJson('/test/owner-only')
             ->assertStatus(403)
             ->assertJsonPath('success', false)
@@ -80,7 +80,7 @@ class EnsureRoleTest extends TestCase
     {
         $distributor = User::factory()->role(Role::DISTRIBUTOR)->create();
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($distributor))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($distributor))
             ->getJson('/test/owner-or-manager')
             ->assertStatus(403);
     }
@@ -89,7 +89,7 @@ class EnsureRoleTest extends TestCase
     {
         $rider = User::factory()->role(Role::RIDER)->create();
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($rider))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($rider))
             ->getJson('/test/manager-or-receiver')
             ->assertStatus(403);
     }
@@ -115,7 +115,7 @@ class EnsureRoleTest extends TestCase
     {
         $user = User::factory()->role(Role::DISTRIBUTOR)->pending()->create();
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($user))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($user))
             ->getJson('/test/owner-or-manager')
             ->assertStatus(403)
             ->assertJsonFragment([
@@ -129,7 +129,7 @@ class EnsureRoleTest extends TestCase
             'status' => User::STATUS_DEACTIVATED,
         ]);
 
-        $this->withHeader('Authorization', 'Bearer ' . $this->token($user))
+        $this->withHeader('Authorization', 'Bearer '.$this->token($user))
             ->getJson('/test/owner-only')
             ->assertStatus(403)
             ->assertJsonFragment(['message' => 'Your account has been deactivated.']);

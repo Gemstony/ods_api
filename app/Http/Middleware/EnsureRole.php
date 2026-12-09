@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Role;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
@@ -13,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Usage in routes:
  *   ->middleware('role:owner')                        Owner only
  *   ->middleware('role:owner,manager')                Owner OR Manager
- *   ->middleware('role:manager,receiver')             Manager OR Receiver
+ *   ->middleware('role:manager,rider')                Manager OR Rider
  *
  * Behaviour:
  *   - Not authenticated          → 401 Unauthenticated
@@ -36,19 +37,23 @@ class EnsureRole
             return $this->error('Authentication required.', 401);
         }
 
+        $userRole = $user->role?->name;
+        if (! in_array($userRole, Role::KNOWN_NAMES, true)) {
+            return $this->error(Role::UNRECOGNIZED_ROLE_MESSAGE, 403);
+        }
+
         if (! $user->isActive()) {
             $message = match ($user->status) {
-                User::STATUS_PENDING     => 'Your account is pending approval. Please wait for the administrator.',
-                User::STATUS_SUSPENDED   => 'Your account has been suspended. Contact the administrator.',
+                User::STATUS_PENDING => 'Your account is pending approval. Please wait for the administrator.',
+                User::STATUS_SUSPENDED => 'Your account has been suspended. Contact the administrator.',
                 User::STATUS_DEACTIVATED => 'Your account has been deactivated.',
-                default                  => 'Your account is not active.',
+                default => 'Your account is not active.',
             };
+
             return $this->error($message, 403);
         }
 
-        $userRole = $user->role?->name;
-
-        if ($userRole === null || ! in_array($userRole, $allowedRoles, true)) {
+        if (! in_array($userRole, $allowedRoles, true)) {
             return $this->error(
                 sprintf(
                     'You do not have access to this resource. Required role: %s. Current role: %s.',
@@ -67,7 +72,7 @@ class EnsureRole
         return response()->json([
             'success' => false,
             'message' => $message,
-            'errors'  => null,
+            'errors' => null,
         ], $status);
     }
 }

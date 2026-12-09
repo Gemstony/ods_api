@@ -13,6 +13,7 @@ use Database\Seeders\PricingConfigSeeder;
 use Database\Seeders\RoleSeeder;
 use Database\Seeders\SettingsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class AssignmentServiceTest extends TestCase
@@ -34,7 +35,10 @@ class AssignmentServiceTest extends TestCase
 
     protected function branch(string $code = 'KRK-01'): Branch
     {
-        return Branch::factory()->create(['code' => $code]);
+        return Branch::factory()->create([
+            'code' => $code,
+            'operating_hours' => null,
+        ]);
     }
 
     protected function rider(Branch $branch, ?string $availableSince = null): User
@@ -100,6 +104,67 @@ class AssignmentServiceTest extends TestCase
         $this->assertNotNull($fresh->assigned_at);
         $this->assertNotNull($fresh->assignment_expires_at);
         $this->assertFalse($rider->fresh()->is_available);
+    }
+
+    public function test_waits_for_branch_hours_before_assigning_batched_delivery(): void
+    {
+        $branch = Branch::factory()->create([
+            'operating_hours' => [
+                'monday' => [
+                    'active' => true,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+            ],
+        ]);
+        $rider = $this->rider($branch, '2026-07-06 08:00:00');
+        $delivery = $this->batchedReceive($branch);
+
+        $this->travelTo(Carbon::parse('2026-07-06 18:00:00', 'Africa/Dar_es_Salaam'));
+        $closedRun = $this->service()->assignBatchedDeliveries();
+
+        $this->assertSame(0, $closedRun->assignmentsMade);
+        $this->assertSame(1, $closedRun->deliveriesSkipped);
+        $this->assertSame(Delivery::STATUS_BATCHED, $delivery->fresh()->status);
+        $this->assertTrue($rider->fresh()->is_available);
+
+        $this->travelTo(Carbon::parse('2026-07-06 09:00:00', 'Africa/Dar_es_Salaam'));
+        $openRun = $this->service()->assignBatchedDeliveries();
+
+        $this->assertSame(1, $openRun->assignmentsMade);
+        $this->assertSame(Delivery::STATUS_ASSIGNED, $delivery->fresh()->status);
+    }
+
+    public function test_personal_send_waits_for_nearest_branch_hours_before_assignment(): void
+    {
+        $branch = Branch::factory()->create([
+            'latitude' => -6.7924,
+            'longitude' => 39.2083,
+            'operating_hours' => [
+                'monday' => [
+                    'active' => true,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+            ],
+        ]);
+        $rider = $this->rider($branch, '2026-07-06 08:00:00');
+        $delivery = Delivery::factory()->create([
+            'pickup_branch_id' => null,
+            'pickup_latitude' => -6.7924,
+            'pickup_longitude' => 39.2083,
+            'service_type' => Delivery::SERVICE_SEND,
+            'status' => Delivery::STATUS_BATCHED,
+            'rider_id' => null,
+        ]);
+        $this->travelTo(Carbon::parse('2026-07-06 18:00:00', 'Africa/Dar_es_Salaam'));
+
+        $result = $this->service()->assignBatchedDeliveries();
+
+        $this->assertSame(0, $result->assignmentsMade);
+        $this->assertSame(1, $result->deliveriesSkipped);
+        $this->assertSame(Delivery::STATUS_BATCHED, $delivery->fresh()->status);
+        $this->assertTrue($rider->fresh()->is_available);
     }
 
     public function test_fifo_order_by_available_since(): void

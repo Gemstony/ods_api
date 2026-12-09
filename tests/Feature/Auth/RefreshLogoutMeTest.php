@@ -6,9 +6,12 @@ use App\Models\AuditLog;
 use App\Models\RefreshToken;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Auth\RefreshTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
+use Tymon\JWTAuth\Facades\JWTAuth;
 
 class RefreshLogoutMeTest extends TestCase
 {
@@ -17,7 +20,7 @@ class RefreshLogoutMeTest extends TestCase
     protected function loginAndGetTokens(User $user): array
     {
         $response = $this->postJson('/api/v1/auth/login', [
-            'email'    => $user->email,
+            'email' => $user->email,
             'password' => 'secret-pass',
         ]);
 
@@ -30,7 +33,7 @@ class RefreshLogoutMeTest extends TestCase
     {
         return User::factory()->role($roleName)->create([
             'password' => Hash::make('secret-pass'),
-            'status'   => User::STATUS_ACTIVE,
+            'status' => User::STATUS_ACTIVE,
         ]);
     }
 
@@ -106,6 +109,26 @@ class RefreshLogoutMeTest extends TestCase
             ->assertJsonFragment(['message' => 'Your account is not active. Please contact the administrator.']);
 
         $this->assertNotNull(RefreshToken::where('user_id', $user->id)->first()->revoked_at);
+    }
+
+    public function test_refresh_rejects_receiver_role_and_revokes_token(): void
+    {
+        $user = $this->makeActiveUser(Role::RECEIVER);
+        [, $refreshToken] = app(RefreshTokenService::class)->issue(
+            $user,
+            Request::create('/api/v1/auth/refresh', 'POST'),
+        );
+
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $refreshToken])
+            ->assertStatus(403)
+            ->assertJsonPath(
+                'message',
+                'Unrecognized role. Contact your administrator.',
+            );
+
+        $this->assertNotNull(
+            RefreshToken::where('user_id', $user->id)->firstOrFail()->revoked_at,
+        );
     }
 
     // ─── Logout (this device) ─────────────────────────────────
@@ -185,5 +208,19 @@ class RefreshLogoutMeTest extends TestCase
         $this->withHeader('Authorization', 'Bearer not-a-real-jwt')
             ->getJson('/api/v1/auth/me')
             ->assertStatus(401);
+    }
+
+    public function test_me_rejects_receiver_role_with_contact_admin_error(): void
+    {
+        $user = $this->makeActiveUser(Role::RECEIVER);
+        $token = JWTAuth::fromUser($user);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/v1/auth/me')
+            ->assertStatus(403)
+            ->assertJsonPath(
+                'message',
+                'Unrecognized role. Contact your administrator.',
+            );
     }
 }

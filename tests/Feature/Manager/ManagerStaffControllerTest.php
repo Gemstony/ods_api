@@ -3,6 +3,7 @@
 namespace Tests\Feature\Manager;
 
 use App\Models\Branch;
+use App\Models\RefreshToken;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -16,12 +17,13 @@ class ManagerStaffControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
+        (new RoleSeeder)->run();
     }
 
     protected function manager(?Branch $branch = null): User
     {
         $branch ??= Branch::factory()->create();
+
         return User::factory()->role(Role::MANAGER)->atBranch($branch)->create();
     }
 
@@ -70,6 +72,19 @@ class ManagerStaffControllerTest extends TestCase
 
         $rider = User::factory()->role(Role::RIDER)->create();
         $this->actingAs($rider, 'api')->getJson('/api/v1/manager/staff')->assertStatus(403);
+    }
+
+    public function test_unrecognized_role_is_told_to_contact_administrator(): void
+    {
+        $user = User::factory()->role('legacy_operator')->create();
+
+        $this->actingAs($user, 'api')
+            ->getJson('/api/v1/manager/staff')
+            ->assertStatus(403)
+            ->assertJsonPath(
+                'message',
+                'Unrecognized role. Contact your administrator.',
+            );
     }
 
     // ─── index ────────────────────────────────────────────────
@@ -156,19 +171,17 @@ class ManagerStaffControllerTest extends TestCase
     }
 
     // ─── store ────────────────────────────────────────────────
-    public function test_store_creates_receiver_in_manager_branch(): void
+    public function test_store_rejects_receiver_role(): void
     {
-        $branch = Branch::factory()->create();
-        $manager = $this->manager($branch);
+        $manager = $this->manager();
 
         $response = $this->actingAs($manager, 'api')
             ->postJson('/api/v1/manager/staff', $this->receiverPayload());
 
         $response
-            ->assertStatus(201)
-            ->assertJsonPath('data.role', 'receiver')
-            ->assertJsonPath('data.branch_id', $branch->id)
-            ->assertJsonPath('data.status', 'active');
+            ->assertStatus(422)
+            ->assertJsonStructure(['errors' => ['role']]);
+        $this->assertDatabaseMissing('users', ['email' => 'receiver@ods.test']);
     }
 
     public function test_store_creates_rider_with_rider_fields(): void
@@ -219,12 +232,12 @@ class ManagerStaffControllerTest extends TestCase
         // Even if the payload tries to target another branch, the
         // controller must overwrite it with the manager's branch.
         $response = $this->actingAs($manager, 'api')
-            ->postJson('/api/v1/manager/staff', $this->receiverPayload([
+            ->postJson('/api/v1/manager/staff', $this->riderPayload([
                 'branch_id' => $other->id,
             ]));
 
         $response->assertStatus(201);
-        $staff = User::where('email', 'receiver@ods.test')->firstOrFail();
+        $staff = User::where('email', 'rider@ods.test')->firstOrFail();
         $this->assertSame($own->id, $staff->branch_id);
     }
 
@@ -296,7 +309,7 @@ class ManagerStaffControllerTest extends TestCase
         $manager = $this->manager($branch);
         $receiver = User::factory()->role(Role::RECEIVER)->atBranch($branch)->create();
 
-        \App\Models\RefreshToken::create([
+        RefreshToken::create([
             'user_id' => $receiver->id,
             'token_hash' => hash('sha256', 'tok'),
             'expires_at' => now()->addDays(14),
@@ -310,7 +323,7 @@ class ManagerStaffControllerTest extends TestCase
 
         $this->assertSame(User::STATUS_SUSPENDED, $receiver->fresh()->status);
         $this->assertNotNull(
-            \App\Models\RefreshToken::where('user_id', $receiver->id)->first()->revoked_at,
+            RefreshToken::where('user_id', $receiver->id)->first()->revoked_at,
         );
     }
 

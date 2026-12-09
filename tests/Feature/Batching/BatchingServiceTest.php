@@ -13,6 +13,7 @@ use Database\Seeders\PricingConfigSeeder;
 use Database\Seeders\RoleSeeder;
 use Database\Seeders\SettingsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class BatchingServiceTest extends TestCase
@@ -34,7 +35,10 @@ class BatchingServiceTest extends TestCase
 
     protected function branch(string $code = 'KRK-01'): Branch
     {
-        return Branch::factory()->create(['code' => $code]);
+        return Branch::factory()->create([
+            'code' => $code,
+            'operating_hours' => null,
+        ]);
     }
 
     protected function receivePaid(Branch $branch, array $overrides = []): Delivery
@@ -141,6 +145,38 @@ class BatchingServiceTest extends TestCase
         $this->assertNotNull($fresh->batch_window_end);
     }
 
+    public function test_waits_for_branch_active_day_before_batching(): void
+    {
+        $branch = Branch::factory()->create([
+            'operating_hours' => [
+                'monday' => [
+                    'active' => true,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+                'tuesday' => [
+                    'active' => false,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+            ],
+        ]);
+        $delivery = $this->receivePaid($branch);
+
+        $this->travelTo(Carbon::parse('2026-07-07 10:00:00', 'Africa/Dar_es_Salaam'));
+        $closedRun = $this->service()->batchPendingDeliveries();
+
+        $this->assertSame(0, $closedRun->deliveriesBatched);
+        $this->assertSame(Delivery::STATUS_PAID, $delivery->fresh()->status);
+        $this->assertNull($delivery->fresh()->batch_id);
+
+        $this->travelTo(Carbon::parse('2026-07-06 10:00:00', 'Africa/Dar_es_Salaam'));
+        $openRun = $this->service()->batchPendingDeliveries();
+
+        $this->assertSame(1, $openRun->deliveriesBatched);
+        $this->assertSame(Delivery::STATUS_BATCHED, $delivery->fresh()->status);
+    }
+
     public function test_groups_receive_deliveries_by_branch(): void
     {
         $branchA = $this->branch('KRK-01');
@@ -193,6 +229,32 @@ class BatchingServiceTest extends TestCase
 
         $this->assertSame(2, $result->batchesCreated);
         $this->assertSame(2, $result->deliveriesBatched);
+    }
+
+    public function test_personal_send_waits_for_nearest_branch_hours_before_batching(): void
+    {
+        Branch::factory()->create([
+            'latitude' => -6.7924,
+            'longitude' => 39.2083,
+            'operating_hours' => [
+                'monday' => [
+                    'active' => true,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+            ],
+        ]);
+        $delivery = $this->sendPaid(-6.79, 39.20, [
+            'pickup_latitude' => -6.7924,
+            'pickup_longitude' => 39.2083,
+        ]);
+        $this->travelTo(Carbon::parse('2026-07-06 18:00:00', 'Africa/Dar_es_Salaam'));
+
+        $result = $this->service()->batchPendingDeliveries();
+
+        $this->assertSame(0, $result->deliveriesBatched);
+        $this->assertSame(Delivery::STATUS_PAID, $delivery->fresh()->status);
+        $this->assertNull($delivery->fresh()->batch_id);
     }
 
     public function test_send_without_gps_is_skipped(): void

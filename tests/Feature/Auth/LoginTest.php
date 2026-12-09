@@ -19,7 +19,7 @@ class LoginTest extends TestCase
             ->role($roleName)
             ->create(array_merge([
                 'password' => Hash::make('secret-pass'),
-                'status'   => User::STATUS_ACTIVE,
+                'status' => User::STATUS_ACTIVE,
             ], $overrides));
     }
 
@@ -28,7 +28,7 @@ class LoginTest extends TestCase
         $user = $this->makeUser(Role::OWNER, ['email' => 'owner@ods.test']);
 
         $response = $this->postJson('/api/v1/auth/login', [
-            'email'    => 'owner@ods.test',
+            'email' => 'owner@ods.test',
             'password' => 'secret-pass',
         ]);
 
@@ -55,12 +55,43 @@ class LoginTest extends TestCase
         $this->assertSame('auth.login', AuditLog::first()->action);
     }
 
+    public function test_login_rejects_unrecognized_roles_with_contact_admin_message(): void
+    {
+        $this->makeUser('legacy_operator', ['email' => 'legacy@ods.test']);
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'legacy@ods.test',
+            'password' => 'secret-pass',
+        ])
+            ->assertStatus(403)
+            ->assertJsonPath(
+                'message',
+                'Unrecognized role. Contact your administrator.',
+            );
+
+        $this->assertDatabaseCount('refresh_tokens', 0);
+    }
+
+    public function test_login_rejects_receiver_role_with_contact_admin_message(): void
+    {
+        $this->makeUser(Role::RECEIVER, ['email' => 'receiver@ods.test']);
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'receiver@ods.test',
+            'password' => 'secret-pass',
+        ])
+            ->assertStatus(403)
+            ->assertJsonPath('message', 'Unrecognized role. Contact your administrator.');
+
+        $this->assertDatabaseCount('refresh_tokens', 0);
+    }
+
     public function test_login_with_wrong_password_returns_generic_401(): void
     {
         $this->makeUser(Role::OWNER, ['email' => 'owner@ods.test']);
 
         $this->postJson('/api/v1/auth/login', [
-            'email'    => 'owner@ods.test',
+            'email' => 'owner@ods.test',
             'password' => 'wrong',
         ])
             ->assertStatus(401)
@@ -71,7 +102,7 @@ class LoginTest extends TestCase
     public function test_login_with_unknown_email_returns_same_generic_401(): void
     {
         $this->postJson('/api/v1/auth/login', [
-            'email'    => 'nobody@ods.test',
+            'email' => 'nobody@ods.test',
             'password' => 'anything',
         ])
             ->assertStatus(401)
@@ -81,12 +112,12 @@ class LoginTest extends TestCase
     public function test_login_with_pending_user_returns_403(): void
     {
         $this->makeUser(Role::DISTRIBUTOR, [
-            'email'  => 'pending@ods.test',
+            'email' => 'pending@ods.test',
             'status' => User::STATUS_PENDING,
         ]);
 
         $this->postJson('/api/v1/auth/login', [
-            'email'    => 'pending@ods.test',
+            'email' => 'pending@ods.test',
             'password' => 'secret-pass',
         ])
             ->assertStatus(403)
@@ -97,12 +128,12 @@ class LoginTest extends TestCase
     public function test_login_with_suspended_user_returns_403(): void
     {
         $this->makeUser(Role::RIDER, [
-            'email'  => 'sus@ods.test',
+            'email' => 'sus@ods.test',
             'status' => User::STATUS_SUSPENDED,
         ]);
 
         $this->postJson('/api/v1/auth/login', [
-            'email'    => 'sus@ods.test',
+            'email' => 'sus@ods.test',
             'password' => 'secret-pass',
         ])
             ->assertStatus(403)
@@ -112,12 +143,12 @@ class LoginTest extends TestCase
     public function test_login_with_deactivated_user_returns_403(): void
     {
         $this->makeUser(Role::MANAGER, [
-            'email'  => 'dead@ods.test',
+            'email' => 'dead@ods.test',
             'status' => User::STATUS_DEACTIVATED,
         ]);
 
         $this->postJson('/api/v1/auth/login', [
-            'email'    => 'dead@ods.test',
+            'email' => 'dead@ods.test',
             'password' => 'secret-pass',
         ])
             ->assertStatus(403)
@@ -130,14 +161,14 @@ class LoginTest extends TestCase
 
         for ($i = 0; $i < 5; $i++) {
             $this->postJson('/api/v1/auth/login', [
-                'email'    => 'owner@ods.test',
+                'email' => 'owner@ods.test',
                 'password' => 'wrong',
             ])->assertStatus(401);
         }
 
         // 6th attempt — throttle middleware intercepts
         $this->postJson('/api/v1/auth/login', [
-            'email'    => 'owner@ods.test',
+            'email' => 'owner@ods.test',
             'password' => 'wrong',
         ])
             ->assertStatus(429)

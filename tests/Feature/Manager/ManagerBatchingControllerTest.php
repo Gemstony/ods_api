@@ -20,9 +20,9 @@ class ManagerBatchingControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
-        (new SettingsSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
+        (new SettingsSeeder)->run();
     }
 
     protected function manager(?Branch $branch = null): User
@@ -34,7 +34,10 @@ class ManagerBatchingControllerTest extends TestCase
 
     protected function branch(string $code = 'KRK-01'): Branch
     {
-        return Branch::factory()->create(['code' => $code]);
+        return Branch::factory()->create([
+            'code' => $code,
+            'operating_hours' => null,
+        ]);
     }
 
     protected function receivePaid(Branch $branch): Delivery

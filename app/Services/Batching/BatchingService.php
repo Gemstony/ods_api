@@ -2,10 +2,13 @@
 
 namespace App\Services\Batching;
 
+use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\Setting;
 use App\Services\Audit\AuditLogger;
+use App\Services\Branches\BranchOperatingHours;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -49,7 +52,8 @@ class BatchingService
     public function __construct(private readonly AuditLogger $auditLogger) {}
 
     /**
-     * Batch all eligible `paid` deliveries.
+     * Batch eligible `paid` deliveries while their pickup branch is open.
+     * Unconfigured schedules remain unrestricted for compatibility.
      *
      * @param  int|null  $branchId  Limit to one branch (Manager button).
      *                              Null = global (scheduled job).
@@ -93,6 +97,27 @@ class BatchingService
             );
         }
 
+        $branches = Branch::query()->get()->keyBy('id');
+        $localTime = now('Africa/Dar_es_Salaam');
+        $paid = $paid->filter(
+            fn (Delivery $delivery): bool => $this->isBranchOpenForDelivery(
+                $delivery,
+                $branches,
+                $localTime,
+            ),
+        );
+
+        if ($paid->isEmpty()) {
+            return BatchingResult::success(
+                batchesCreated: 0,
+                deliveriesBatched: 0,
+                deliveriesSkipped: 0,
+                batchIds: [],
+                windowStart: $windowStart,
+                windowEnd: $windowEnd,
+            );
+        }
+
         [$groups, $skippedCount] = $this->groupDeliveries($paid);
 
         if (empty($groups)) {
@@ -116,11 +141,40 @@ class BatchingService
             &$batchIds,
             &$deliveriesBatched,
         ) {
-            foreach ($groups as $group) {
-                $batchId = $this->generateBatchId($group['sample']);
+            $branches = Branch::query()->lockForUpdate()->get()->keyBy('id');
+            $localTime = now('Africa/Dar_es_Salaam');
 
-                foreach ($group['deliveries'] as $delivery) {
-                    /** @var Delivery $delivery */
+            foreach ($groups as $group) {
+                $eligibleDeliveries = [];
+
+                foreach ($group['deliveries'] as $candidate) {
+                    $delivery = Delivery::query()
+                        ->whereKey($candidate->id)
+                        ->where('status', Delivery::STATUS_PAID)
+                        ->whereNull('batch_id')
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (
+                        $delivery === null
+                        || ! $this->isBranchOpenForDelivery($delivery, $branches, $localTime)
+                    ) {
+                        continue;
+                    }
+
+                    $delivery->setRelation(
+                        'pickupBranch',
+                        $branches->get((int) $delivery->pickup_branch_id),
+                    );
+                    $eligibleDeliveries[] = $delivery;
+                }
+
+                if ($eligibleDeliveries === []) {
+                    continue;
+                }
+
+                $batchId = $this->generateBatchId($eligibleDeliveries[0]);
+                foreach ($eligibleDeliveries as $delivery) {
                     $delivery->update([
                         'status' => Delivery::STATUS_BATCHED,
                         'batch_id' => $batchId,
@@ -171,6 +225,77 @@ class BatchingService
     // ─────────────────────────────────────────────────────────
     // Grouping
     // ─────────────────────────────────────────────────────────
+
+    private function isBranchOpenForDelivery(
+        Delivery $delivery,
+        Collection $branches,
+        Carbon $localTime,
+    ): bool {
+        $branch = $delivery->pickup_branch_id === null
+            ? $this->nearestActiveBranchForSend($delivery, $branches)
+            : $branches->get((int) $delivery->pickup_branch_id);
+
+        return $branch === null
+            || BranchOperatingHours::isOpen($branch->operating_hours, $localTime);
+    }
+
+    private function nearestActiveBranchForSend(
+        Delivery $delivery,
+        Collection $branches,
+    ): ?Branch {
+        if (
+            ! $delivery->isSend()
+            || $delivery->pickup_latitude === null
+            || $delivery->pickup_longitude === null
+        ) {
+            return null;
+        }
+
+        $nearestBranch = null;
+        $nearestDistance = null;
+
+        foreach ($branches as $branch) {
+            if (
+                $branch->status !== Branch::STATUS_ACTIVE
+                || $branch->latitude === null
+                || $branch->longitude === null
+            ) {
+                continue;
+            }
+
+            $distance = $this->distanceInKilometers(
+                (float) $delivery->pickup_latitude,
+                (float) $delivery->pickup_longitude,
+                (float) $branch->latitude,
+                (float) $branch->longitude,
+            );
+
+            if ($nearestDistance === null || $distance < $nearestDistance) {
+                $nearestBranch = $branch;
+                $nearestDistance = $distance;
+            }
+        }
+
+        return $nearestBranch;
+    }
+
+    private function distanceInKilometers(
+        float $latitudeOne,
+        float $longitudeOne,
+        float $latitudeTwo,
+        float $longitudeTwo,
+    ): float {
+        $latitudeDifference = deg2rad($latitudeTwo - $latitudeOne);
+        $longitudeDifference = deg2rad($longitudeTwo - $longitudeOne);
+        $latitudeOne = deg2rad($latitudeOne);
+        $latitudeTwo = deg2rad($latitudeTwo);
+
+        $a = sin($latitudeDifference / 2) ** 2
+            + cos($latitudeOne) * cos($latitudeTwo)
+            * sin($longitudeDifference / 2) ** 2;
+
+        return 6371 * 2 * asin(min(1, sqrt($a)));
+    }
 
     /**
      * @return array{0: array<string, array{sample: Delivery, deliveries: Delivery[]}>, 1: int}

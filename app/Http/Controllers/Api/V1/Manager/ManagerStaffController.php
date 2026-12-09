@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
  *
  * Endpoints:
  *   GET    /manager/staff                    → list (paginated, filters)
- *   POST   /manager/staff                    → create Receiver or Rider
+ *   POST   /manager/staff                    → create Rider
  *   GET    /manager/staff/{user}             → one staff member
  *   PUT    /manager/staff/{user}             → update basic info
  *   PATCH  /manager/staff/{user}/status      → suspend / activate / deactivate
@@ -110,7 +110,9 @@ class ManagerStaffController extends Controller
     public function show(Request $request, User $user): JsonResponse
     {
         $guard = $this->ensureStaffOfOwnBranch($request, $user);
-        if ($guard !== null) return $guard;
+        if ($guard !== null) {
+            return $guard;
+        }
 
         $user->load(['role.permissions', 'branch']);
 
@@ -142,13 +144,6 @@ class ManagerStaffController extends Controller
             'status' => User::STATUS_ACTIVE,
         ];
 
-        if ($roleName === 'receiver') {
-            $data['dispatcher_enabled'] = $request->boolean(
-                'dispatcher_enabled',
-                false,
-            );
-        }
-
         if ($roleName === 'rider') {
             $data['nida'] = $request->input('nida');
             $data['sex'] = $request->input('sex');
@@ -178,7 +173,9 @@ class ManagerStaffController extends Controller
         User $user,
     ): JsonResponse {
         $guard = $this->ensureStaffOfOwnBranch($request, $user);
-        if ($guard !== null) return $guard;
+        if ($guard !== null) {
+            return $guard;
+        }
 
         $updates = [
             'name' => $request->input('name'),
@@ -218,7 +215,9 @@ class ManagerStaffController extends Controller
         User $user,
     ): JsonResponse {
         $guard = $this->ensureStaffOfOwnBranch($request, $user);
-        if ($guard !== null) return $guard;
+        if ($guard !== null) {
+            return $guard;
+        }
 
         if ($user->id === $request->user()->id) {
             return $this->error(
@@ -254,7 +253,9 @@ class ManagerStaffController extends Controller
         User $user,
     ): JsonResponse {
         $guard = $this->ensureStaffOfOwnBranch($request, $user);
-        if ($guard !== null) return $guard;
+        if ($guard !== null) {
+            return $guard;
+        }
 
         $request->validate([
             'password' => ['required', 'string', 'min:8', 'confirmed'],
@@ -308,6 +309,7 @@ class ManagerStaffController extends Controller
         if (! $user->hasRole(Role::RECEIVER) && ! $user->hasRole(Role::RIDER)) {
             return $this->error('Staff member not found.', null, 404);
         }
+
         return null;
     }
 }

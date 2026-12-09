@@ -9,14 +9,17 @@ use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
+use App\Services\Branches\BranchOperatingHours;
 use App\Services\Notifications\NotificationService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Assigns `batched` Receive and Send deliveries to waiting riders.
+ * Assigns `batched` Receive and Send deliveries to waiting riders only
+ * during the assigned pickup branch's operating hours.
  *
  * Queue model:
  *   - Riders queue at their branch by `available_since` (FIFO)
@@ -102,6 +105,7 @@ class AssignmentService
         $made = [];
         $unassigned = 0;
         $skipped = 0;
+        $localTime = now('Africa/Dar_es_Salaam');
 
         foreach ($deliveries as $delivery) {
             $deliveryBranchId = $delivery->pickup_branch_id !== null
@@ -118,14 +122,41 @@ class AssignmentService
                 continue;
             }
 
+            $branch = $branches->firstWhere('id', $deliveryBranchId);
+            if (
+                $branch === null
+                || ! BranchOperatingHours::isOpen($branch->operating_hours, $localTime)
+            ) {
+                $skipped++;
+
+                continue;
+            }
+
             $branchDeliveries = $byBranch->get($deliveryBranchId, collect());
             $branchDeliveries->push($delivery);
             $byBranch->put($deliveryBranchId, $branchDeliveries);
         }
 
         foreach ($byBranch as $bId => $branchDeliveries) {
+            [$batchMade, $batchUnassigned, $batchSkipped] = DB::transaction(function () use ($bId, $branchDeliveries, $timeoutMinutes) {
+                $branch = Branch::query()
+                    ->whereKey($bId)
+                    ->lockForUpdate()
+                    ->first();
 
-            [$batchMade, $batchUnassigned] = DB::transaction(function () use ($bId, $branchDeliveries, $timeoutMinutes) {
+                if (
+                    $branch === null
+                    || $branch->status !== Branch::STATUS_ACTIVE
+                    || $branch->latitude === null
+                    || $branch->longitude === null
+                    || ! BranchOperatingHours::isOpen(
+                        $branch->operating_hours,
+                        Carbon::now('Africa/Dar_es_Salaam'),
+                    )
+                ) {
+                    return [[], 0, $branchDeliveries->count()];
+                }
+
                 /** @var Collection<int,User> $riders */
                 $riders = User::query()
                     ->where('branch_id', $bId)
@@ -209,13 +240,14 @@ class AssignmentService
                     $riderIndex++;
                 }
 
-                return [$made, $unassigned];
+                return [$made, $unassigned, 0];
             });
 
             foreach ($batchMade as $entry) {
                 $made[] = $entry;
             }
             $unassigned += $batchUnassigned;
+            $skipped += $batchSkipped;
         }
 
         if (! empty($made)) {

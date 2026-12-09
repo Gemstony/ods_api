@@ -72,7 +72,10 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:60,1');
 
     // ─── Notifications (Phase 13.1) ──────────────────────────
-    Route::middleware('auth:api')->group(function () {
+    Route::middleware([
+        'auth:api',
+        'role:owner,manager,distributor,rider,receiver',
+    ])->group(function () {
         Route::get('/notifications', [NotificationController::class, 'index']);
         Route::patch('/notifications/read-all', [NotificationController::class, 'markAllRead']);
         Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markRead']);

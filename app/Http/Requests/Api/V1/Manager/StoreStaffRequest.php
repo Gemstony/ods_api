@@ -8,7 +8,7 @@ use Illuminate\Validation\Rule;
 /**
  * Validation for a Manager creating a Staff member.
  *
- * Restricts `role` to `receiver` and `rider`. A Manager cannot create
+ * Restricts `role` to `rider`. A Manager cannot create
  * another Manager (only the Owner can — Phase 5.2), and cannot create
  * Distributors (they self-register) or Owners (singleton).
  *
@@ -33,7 +33,7 @@ class StoreStaffRequest extends FormRequest
             'role' => [
                 'required',
                 'string',
-                Rule::in(['receiver', 'rider']),
+                Rule::in(['rider']),
             ],
             'name' => ['required', 'string', 'min:2', 'max:100'],
             'email' => [
@@ -51,10 +51,6 @@ class StoreStaffRequest extends FormRequest
             ],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ];
-
-        if ($role === 'receiver') {
-            $rules['dispatcher_enabled'] = ['nullable', 'boolean'];
-        }
 
         if ($role === 'rider') {
             $rules['nida'] = ['required', 'string', 'size:20', 'regex:/^\d+$/'];
@@ -75,7 +71,7 @@ class StoreStaffRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'role.in' => 'You may only create Receivers or Riders.',
+            'role.in' => 'Managers may only create Rider accounts.',
             'name.required' => 'Full name is required.',
             'email.unique' => 'This email is already registered.',
             'phone.regex' => 'Enter a valid Tanzania phone number.',

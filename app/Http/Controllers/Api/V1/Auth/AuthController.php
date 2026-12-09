@@ -55,6 +55,10 @@ class AuthController extends Controller
             return $this->error('Invalid email or password.', null, 401);
         }
 
+        if (! $this->hasAuthenticatableRole($user)) {
+            return $this->error(Role::UNRECOGNIZED_ROLE_MESSAGE, null, 403);
+        }
+
         // ─── Status gate ─────────────────────────────────────────
         if (! $user->isActive()) {
             $message = match ($user->status) {
@@ -102,6 +106,12 @@ class AuthController extends Controller
         }
 
         $user = $stored->user()->with('role.permissions')->first();
+
+        if ($user && ! $this->hasAuthenticatableRole($user)) {
+            $this->refreshTokens->revoke($stored);
+
+            return $this->error(Role::UNRECOGNIZED_ROLE_MESSAGE, null, 403);
+        }
 
         if (! $user || ! $user->isActive()) {
             // Revoke the token even if the user is inactive — no point in
@@ -180,6 +190,10 @@ class AuthController extends Controller
     {
         $user = $request->user()->load('role.permissions', 'branch');
 
+        if (! $this->hasAuthenticatableRole($user)) {
+            return $this->error(Role::UNRECOGNIZED_ROLE_MESSAGE, null, 403);
+        }
+
         return $this->success(new UserResource($user), 'OK');
     }
 
@@ -196,6 +210,10 @@ class AuthController extends Controller
     public function updateProfile(UpdateProfileRequest $request): JsonResponse
     {
         $user = $request->user();
+
+        if (! $this->hasAuthenticatableRole($user)) {
+            return $this->error(Role::UNRECOGNIZED_ROLE_MESSAGE, null, 403);
+        }
 
         $changes = [];
         foreach (['name', 'phone'] as $field) {
@@ -239,6 +257,10 @@ class AuthController extends Controller
     public function changePassword(ChangePasswordRequest $request): JsonResponse
     {
         $user = $request->user();
+
+        if (! $this->hasAuthenticatableRole($user)) {
+            return $this->error(Role::UNRECOGNIZED_ROLE_MESSAGE, null, 403);
+        }
 
         if (! Hash::check($request->current_password, $user->password)) {
             return $this->error(
@@ -324,6 +346,11 @@ class AuthController extends Controller
     // ─────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────
+
+    private function hasAuthenticatableRole(User $user): bool
+    {
+        return in_array($user->role?->name, Role::AUTHENTICATABLE_NAMES, true);
+    }
 
     protected function accessTokenTtlSeconds(): int
     {

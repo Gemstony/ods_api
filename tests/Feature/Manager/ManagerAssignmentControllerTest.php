@@ -26,7 +26,10 @@ class ManagerAssignmentControllerTest extends TestCase
 
     protected function branch(string $code = 'KRK-01'): Branch
     {
-        return Branch::factory()->create(['code' => $code]);
+        return Branch::factory()->create([
+            'code' => $code,
+            'operating_hours' => null,
+        ]);
     }
 
     protected function manager(Branch $branch): User
