@@ -8,11 +8,14 @@ use App\Http\Requests\Api\V1\Auth\LoginRequest;
 use App\Http\Requests\Api\V1\Auth\LogoutRequest;
 use App\Http\Requests\Api\V1\Auth\RefreshTokenRequest;
 use App\Http\Requests\Api\V1\Auth\RegisterDistributorRequest;
+use App\Http\Requests\Api\V1\Auth\RequestPasswordResetOtpRequest;
+use App\Http\Requests\Api\V1\Auth\ResetPasswordWithOtpRequest;
 use App\Http\Requests\Api\V1\Auth\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Auth\PasswordResetService;
 use App\Services\Auth\RefreshTokenService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -38,6 +41,7 @@ class AuthController extends Controller
 
     public function __construct(
         private readonly RefreshTokenService $refreshTokens,
+        private readonly PasswordResetService $passwordResets,
     ) {}
 
     // ─────────────────────────────────────────────────────────
@@ -138,6 +142,63 @@ class AuthController extends Controller
             'token_type' => 'bearer',
             'expires_in' => $this->accessTokenTtlSeconds(),
         ], 'Token refreshed.');
+    }
+
+    public function requestPasswordResetOtp(
+        RequestPasswordResetOtpRequest $request,
+    ): JsonResponse {
+        $retryAfter = $this->passwordResets->requestOtp(
+            (string) $request->validated('email'),
+        );
+
+        if ($retryAfter !== null) {
+            $message = $retryAfter <= 5 * 60
+                ? 'Please wait 5 minutes before requesting another code. Use your existing code if one was sent.'
+                : 'Too many reset requests. Please wait up to 12 hours before trying again.';
+
+            return $this->error(
+                $message,
+                ['email' => [$message]],
+                429,
+            )->header('Retry-After', (string) $retryAfter);
+        }
+
+        return $this->success(
+            null,
+            'If an account matches this email, a code will be sent to its registered phone. '
+                .'Wait 5 minutes before requesting another code.',
+        );
+    }
+
+    public function resetPasswordWithOtp(
+        ResetPasswordWithOtpRequest $request,
+    ): JsonResponse {
+        $user = $this->passwordResets->resetPassword(
+            (string) $request->validated('email'),
+            (string) $request->validated('otp'),
+            (string) $request->validated('password'),
+        );
+
+        if ($user === null) {
+            return $this->error(
+                'The verification code is invalid or expired. Request a new code.',
+                ['otp' => ['The verification code is invalid or expired.']],
+                422,
+            );
+        }
+
+        AuditLog::record(
+            actor: $user,
+            action: 'auth.password_reset',
+            description: 'Password reset after SMS verification.',
+            ipAddress: $request->ip(),
+            userAgent: $request->userAgent(),
+        );
+
+        return $this->success(
+            null,
+            'Password updated. Please sign in with your new password.',
+        );
     }
 
     // ─────────────────────────────────────────────────────────

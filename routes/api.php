@@ -59,6 +59,10 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:register');
         Route::post('/refresh', [AuthController::class, 'refresh'])
             ->middleware('throttle:refresh');
+        Route::post('/password/forgot', [AuthController::class, 'requestPasswordResetOtp'])
+            ->middleware('throttle:password-reset');
+        Route::post('/password/reset', [AuthController::class, 'resetPasswordWithOtp'])
+            ->middleware('throttle:password-reset');
         Route::middleware('auth:api')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
             Route::post('/logout-all', [AuthController::class, 'logoutAll']);

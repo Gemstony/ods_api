@@ -47,6 +47,7 @@ class BeemSmsClient
         ?int $notificationId = null,
         string $triggeredBy = 'scheduler',
         ?string $correlationId = null,
+        bool $redactMessageInLogs = false,
     ): array {
         $this->assertCredentialsConfigured();
         $this->assertSenderIdUsable();
@@ -64,6 +65,10 @@ class BeemSmsClient
                 ],
             ],
         ];
+        $logPayload = $payload;
+        if ($redactMessageInLogs) {
+            $logPayload['message'] = '[REDACTED]';
+        }
 
         $response = $this->httpCall(
             method: 'POST',
@@ -78,6 +83,7 @@ class BeemSmsClient
             correlationId: $correlationId,
             notificationId: $notificationId,
             triggeredBy: $triggeredBy,
+            logBody: $logPayload,
         );
 
         $body = $response['body'];
@@ -181,6 +187,7 @@ class BeemSmsClient
         string $correlationId,
         ?int $notificationId,
         string $triggeredBy,
+        ?array $logBody = null,
     ): array {
         $start = microtime(true);
         $response = null;
@@ -235,7 +242,7 @@ class BeemSmsClient
             path: $path,
             fullUrl: $fullUrl,
             headers: $headers,
-            body: $body,
+            body: $logBody ?? $body,
             responseStatus: $response?->status(),
             responseBody: is_array($bodyArray) ? $bodyArray : null,
             responseHeaders: $response?->headers(),

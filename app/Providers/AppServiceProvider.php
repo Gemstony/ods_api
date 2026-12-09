@@ -55,11 +55,11 @@ class AppServiceProvider extends ServiceProvider
     protected function registerRateLimiters(): void
     {
         RateLimiter::for('login', function (Request $request) {
-            $key = ($request->input('email') ?? 'anonymous') . '|' . $request->ip();
+            $key = ($request->input('email') ?? 'anonymous').'|'.$request->ip();
 
             return Limit::perMinute(5)
                 ->by($key)
-                ->response(fn() => response()->json([
+                ->response(fn () => response()->json([
                     'success' => false,
                     'message' => 'Too many login attempts. Please wait a minute and try again.',
                     'errors' => null,
@@ -69,7 +69,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('refresh', function (Request $request) {
             return Limit::perMinute(20)
                 ->by($request->ip())
-                ->response(fn() => response()->json([
+                ->response(fn () => response()->json([
                     'success' => false,
                     'message' => 'Too many refresh attempts. Please slow down.',
                     'errors' => null,
@@ -79,9 +79,19 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('register', function (Request $request) {
             return Limit::perMinute(3)
                 ->by($request->ip())
-                ->response(fn() => response()->json([
+                ->response(fn () => response()->json([
                     'success' => false,
                     'message' => 'Too many registration attempts. Please wait a minute and try again.',
+                    'errors' => null,
+                ], 429));
+        });
+
+        RateLimiter::for('password-reset', function (Request $request) {
+            return Limit::perMinute(10)
+                ->by($request->ip())
+                ->response(fn () => response()->json([
+                    'success' => false,
+                    'message' => 'Too many password recovery attempts. Please try again later.',
                     'errors' => null,
                 ], 429));
         });

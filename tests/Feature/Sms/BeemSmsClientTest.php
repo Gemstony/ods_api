@@ -181,6 +181,30 @@ class BeemSmsClientTest extends TestCase
         $this->assertSame('Hello there', $body['message']);
     }
 
+    public function test_send_redacts_password_reset_code_from_sms_audit_log(): void
+    {
+        Http::fake([
+            'apisms.beem.africa/v1/send' => Http::response([
+                'code' => 100,
+                'request_id' => 43,
+                'message' => 'OK',
+            ], 200),
+        ]);
+
+        $this->client()->send(
+            destAddr: '255712345678',
+            message: 'Your reset code is 123456.',
+            triggeredBy: 'api',
+            redactMessageInLogs: true,
+        );
+
+        Http::assertSent(fn ($request) => $request['message'] === 'Your reset code is 123456.');
+        $this->assertSame(
+            '[REDACTED]',
+            NotificationSmsLog::firstOrFail()->request_body['message'],
+        );
+    }
+
     // ─── Delivery reports ───────────────────────────────────
     public function test_delivery_report_returns_delivered(): void
     {

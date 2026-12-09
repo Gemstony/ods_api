@@ -2,7 +2,7 @@
 
 namespace App\Services\Branches;
 
-use Illuminate\Support\Carbon;
+use Carbon\CarbonInterface;
 
 class BranchOperatingHours
 {
@@ -11,8 +11,10 @@ class BranchOperatingHours
      *
      * @param  array<string, mixed>|null  $operatingHours
      */
-    public static function isOpen(?array $operatingHours, Carbon $localTime): bool
-    {
+    public static function isOpen(
+        ?array $operatingHours,
+        CarbonInterface $localTime,
+    ): bool {
         if ($operatingHours === null || $operatingHours === []) {
             return true;
         }
