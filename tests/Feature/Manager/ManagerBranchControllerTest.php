@@ -16,12 +16,13 @@ class ManagerBranchControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
+        (new RoleSeeder)->run();
     }
 
     protected function manager(?Branch $branch = null): User
     {
         $branch ??= Branch::factory()->create();
+
         return User::factory()->role(Role::MANAGER)->atBranch($branch)->create();
     }
 
@@ -118,7 +119,7 @@ class ManagerBranchControllerTest extends TestCase
         $this->assertSame('active', $fresh->status);
     }
 
-      public function test_update_cannot_change_code(): void
+    public function test_update_cannot_change_code(): void
     {
         $branch = Branch::factory()->create(['code' => 'ORIG-01']);
         $manager = $this->manager($branch);
@@ -138,7 +139,7 @@ class ManagerBranchControllerTest extends TestCase
         $this->assertSame('ORIG-01', $branch->fresh()->code);
     }
 
-       public function test_update_cannot_change_status(): void
+    public function test_update_cannot_change_status(): void
     {
         $branch = Branch::factory()->create(['status' => 'active']);
         $manager = $this->manager($branch);
@@ -170,5 +171,55 @@ class ManagerBranchControllerTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonStructure(['errors' => ['latitude']]);
+    }
+
+    public function test_update_persists_valid_operating_hours(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = $this->manager($branch);
+        $hours = [
+            'monday' => ['active' => true, 'open' => '09:00', 'close' => '17:00'],
+            'sunday' => ['active' => false, 'open' => '09:00', 'close' => '17:00'],
+        ];
+
+        $this->actingAs($manager, 'api')
+            ->putJson('/api/v1/manager/branch', [
+                'name' => $branch->name,
+                'address' => $branch->address,
+                'latitude' => $branch->latitude,
+                'longitude' => $branch->longitude,
+                'operating_hours' => $hours,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.operating_hours.monday.active', true)
+            ->assertJsonPath('data.operating_hours.sunday.active', false);
+
+        $this->assertSame($hours, $branch->fresh()->operating_hours);
+    }
+
+    public function test_update_rejects_operating_hours_that_close_before_opening(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = $this->manager($branch);
+        $originalHours = $branch->operating_hours;
+
+        $this->actingAs($manager, 'api')
+            ->putJson('/api/v1/manager/branch', [
+                'name' => $branch->name,
+                'address' => $branch->address,
+                'latitude' => $branch->latitude,
+                'longitude' => $branch->longitude,
+                'operating_hours' => [
+                    'monday' => [
+                        'active' => true,
+                        'open' => '18:00',
+                        'close' => '09:00',
+                    ],
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonStructure(['errors' => ['operating_hours.monday.close']]);
+
+        $this->assertSame($originalHours, $branch->fresh()->operating_hours);
     }
 }

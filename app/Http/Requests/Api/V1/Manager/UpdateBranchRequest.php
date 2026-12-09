@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Api\V1\Manager;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 /**
  * Validation for a Manager updating their own branch.
@@ -31,7 +30,70 @@ class UpdateBranchRequest extends FormRequest
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'operating_hours' => ['nullable', 'array'],
+            'operating_hours.*' => ['nullable', 'array'],
+            'operating_hours.*.active' => ['sometimes', 'boolean'],
+            'operating_hours.*.open' => ['nullable', 'date_format:H:i'],
+            'operating_hours.*.close' => ['nullable', 'date_format:H:i'],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator): void {
+            $operatingHours = $this->input('operating_hours');
+            if (! is_array($operatingHours)) {
+                return;
+            }
+
+            $days = [
+                'monday',
+                'tuesday',
+                'wednesday',
+                'thursday',
+                'friday',
+                'saturday',
+                'sunday',
+            ];
+
+            foreach ($operatingHours as $day => $hours) {
+                if (! in_array($day, $days, true)) {
+                    $validator->errors()->add(
+                        "operating_hours.{$day}",
+                        'Use a valid day of the week.',
+                    );
+
+                    continue;
+                }
+
+                if (! is_array($hours)) {
+                    continue;
+                }
+
+                $isActive = array_key_exists('active', $hours)
+                    ? filter_var($hours['active'], FILTER_VALIDATE_BOOLEAN)
+                    : isset($hours['open'], $hours['close']);
+
+                if ($isActive && (empty($hours['open']) || empty($hours['close']))) {
+                    $validator->errors()->add(
+                        "operating_hours.{$day}",
+                        'Active days must include opening and closing times.',
+                    );
+
+                    continue;
+                }
+
+                if (
+                    $isActive
+                    && isset($hours['open'], $hours['close'])
+                    && $hours['open'] >= $hours['close']
+                ) {
+                    $validator->errors()->add(
+                        "operating_hours.{$day}.close",
+                        'Closing time must be later than opening time.',
+                    );
+                }
+            }
+        });
     }
 
     public function messages(): array

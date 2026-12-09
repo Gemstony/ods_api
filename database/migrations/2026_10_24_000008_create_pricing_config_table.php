@@ -29,7 +29,7 @@ return new class extends Migration
             // specific to each regional delivery (bus_cargo_fare column on
             // deliveries) and to each dispatcher ticket. This row only
             // configures the ODS-side regional fee.
-            $table->decimal('regional_base_fee', 12, 2)->default(0);
+            $table->decimal('regional_base_fee', 12, 2)->default(2000);
             $table->decimal('regional_minimum_fee', 12, 2)->default(0);
             $table->unsignedInteger('regional_rounding_increment')->default(500);
 

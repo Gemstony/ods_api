@@ -143,7 +143,7 @@ class DeliveryController extends Controller
             pickupLng: $request->input('pickup_longitude'),
             destinationLat: $request->input('destination_latitude'),
             destinationLng: $request->input('destination_longitude'),
-            busCargoFare: (float) ($request->input('bus_cargo_fare') ?? 0),
+            busCargoFare: $request->input('bus_cargo_fare'),
             // apply_reward is accepted but ignored until Phase 13.
         );
 
@@ -169,7 +169,7 @@ class DeliveryController extends Controller
             pickupLng: $request->input('pickup_longitude'),
             destinationLat: $request->input('destination_latitude'),
             destinationLng: $request->input('destination_longitude'),
-            busCargoFare: (float) ($request->input('bus_cargo_fare') ?? 0),
+            busCargoFare: $request->input('bus_cargo_fare'),
         );
 
         $delivery = DB::transaction(function () use ($request, $distributor, $serviceType, $pricing) {
@@ -261,7 +261,7 @@ class DeliveryController extends Controller
         mixed $pickupLng,
         mixed $destinationLat,
         mixed $destinationLng,
-        float $busCargoFare,
+        ?float $busCargoFare,
     ): array {
         if ($serviceType === Delivery::SERVICE_REGIONAL) {
             return $this->pricing->previewRegional($busCargoFare);

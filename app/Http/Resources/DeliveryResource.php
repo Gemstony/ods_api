@@ -2,10 +2,10 @@
 
 namespace App\Http\Resources;
 
-use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\JsonResource;
 use App\Models\Delivery;
 use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Shapes a `Delivery` model into the JSON the Flutter client expects.
@@ -106,6 +106,24 @@ class DeliveryResource extends JsonResource
 
             'items' => $this->whenLoaded('items', function () {
                 return DeliveryItemResource::collection($this->items);
+            }),
+
+            // Slim contact/location snapshots — enough for the rider to
+            // reach the sender and identify the pickup branch without
+            // pulling full User/Branch resources.
+            'distributor' => $this->whenLoaded('distributor', function () {
+                return $this->distributor ? [
+                    'id' => $this->distributor->id,
+                    'name' => $this->distributor->name,
+                    'phone' => $this->distributor->phone,
+                ] : null;
+            }),
+            'pickup_branch' => $this->whenLoaded('pickupBranch', function () {
+                return $this->pickupBranch ? [
+                    'id' => $this->pickupBranch->id,
+                    'name' => $this->pickupBranch->name,
+                    'address' => $this->pickupBranch->address,
+                ] : null;
             }),
             'manual_payment_pending' => $this->whenLoaded(
                 'pendingManualPayment',

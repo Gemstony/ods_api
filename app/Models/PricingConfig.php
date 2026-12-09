@@ -19,8 +19,10 @@ class PricingConfig extends Model
 
     protected $table = 'pricing_config';
 
-    public const DISPATCHER_FLAT    = 'flat_per_package';
-    public const DISPATCHER_SHIFT   = 'shift_allowance';
+    public const DISPATCHER_FLAT = 'flat_per_package';
+
+    public const DISPATCHER_SHIFT = 'shift_allowance';
+
     public const DISPATCHER_PERCENT = 'percent_of_fee';
 
     protected $fillable = [
@@ -46,21 +48,21 @@ class PricingConfig extends Model
     protected function casts(): array
     {
         return [
-            'local_rate_per_km'              => 'float',
-            'local_minimum_fee'              => 'float',
-            'local_rounding_increment'       => 'integer',
-            'regional_base_fee'              => 'float',
-            'regional_minimum_fee'           => 'float',
-            'regional_rounding_increment'    => 'integer',
-            'rider_baseline_percent'         => 'float',
-            'rider_bonus_percent'            => 'float',
-            'dispatcher_flat_fee'            => 'float',
-            'dispatcher_shift_allowance'     => 'float',
-            'dispatcher_percent'             => 'float',
-            'reward_tier1_threshold'         => 'integer',
-            'reward_tier1_discount_percent'  => 'float',
-            'reward_tier2_threshold'         => 'integer',
-            'reward_rolling_window_days'     => 'integer',
+            'local_rate_per_km' => 'float',
+            'local_minimum_fee' => 'float',
+            'local_rounding_increment' => 'integer',
+            'regional_base_fee' => 'float',
+            'regional_minimum_fee' => 'float',
+            'regional_rounding_increment' => 'integer',
+            'rider_baseline_percent' => 'float',
+            'rider_bonus_percent' => 'float',
+            'dispatcher_flat_fee' => 'float',
+            'dispatcher_shift_allowance' => 'float',
+            'dispatcher_percent' => 'float',
+            'reward_tier1_threshold' => 'integer',
+            'reward_tier1_discount_percent' => 'float',
+            'reward_tier2_threshold' => 'integer',
+            'reward_rolling_window_days' => 'integer',
         ];
     }
 
@@ -77,22 +79,22 @@ class PricingConfig extends Model
         return static::firstOrCreate(
             ['id' => 1],
             [
-                'local_rate_per_km'              => 500.00,
-                'local_minimum_fee'              => 1000.00,
-                'local_rounding_increment'       => 500,
-                'regional_base_fee'              => 0.00,
-                'regional_minimum_fee'           => 0.00,
-                'regional_rounding_increment'    => 500,
-                'rider_baseline_percent'         => 80.00,
-                'rider_bonus_percent'            => 10.00,
-                'dispatcher_compensation_model'  => self::DISPATCHER_FLAT,
-                'dispatcher_flat_fee'            => 0.00,
-                'dispatcher_shift_allowance'     => 0.00,
-                'dispatcher_percent'             => 0.00,
-                'reward_tier1_threshold'         => 20,
-                'reward_tier1_discount_percent'  => 50.00,
-                'reward_tier2_threshold'         => 50,
-                'reward_rolling_window_days'     => 30,
+                'local_rate_per_km' => 500.00,
+                'local_minimum_fee' => 1000.00,
+                'local_rounding_increment' => 500,
+                'regional_base_fee' => 2000.00,
+                'regional_minimum_fee' => 0.00,
+                'regional_rounding_increment' => 500,
+                'rider_baseline_percent' => 80.00,
+                'rider_bonus_percent' => 10.00,
+                'dispatcher_compensation_model' => self::DISPATCHER_FLAT,
+                'dispatcher_flat_fee' => 0.00,
+                'dispatcher_shift_allowance' => 0.00,
+                'dispatcher_percent' => 0.00,
+                'reward_tier1_threshold' => 20,
+                'reward_tier1_discount_percent' => 50.00,
+                'reward_tier2_threshold' => 50,
+                'reward_rolling_window_days' => 30,
             ],
         );
     }

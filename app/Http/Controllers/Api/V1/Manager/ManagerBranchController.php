@@ -33,7 +33,9 @@ class ManagerBranchController extends Controller
     public function show(Request $request): JsonResponse
     {
         $branch = $this->resolveOwnBranch($request);
-        if ($branch instanceof JsonResponse) return $branch;
+        if ($branch instanceof JsonResponse) {
+            return $branch;
+        }
 
         $branch->load(['managerAssignments.user']);
 
@@ -45,13 +47,16 @@ class ManagerBranchController extends Controller
         UpdateBranchRequest $request,
     ): JsonResponse {
         $branch = $this->resolveOwnBranch($request);
-        if ($branch instanceof JsonResponse) return $branch;
+        if ($branch instanceof JsonResponse) {
+            return $branch;
+        }
 
         $old = [
             'name' => $branch->name,
             'address' => $branch->address,
             'latitude' => $branch->latitude,
             'longitude' => $branch->longitude,
+            'operating_hours' => $branch->operating_hours,
         ];
 
         $branch->update([
@@ -59,7 +64,9 @@ class ManagerBranchController extends Controller
             'address' => $request->input('address'),
             'latitude' => $request->input('latitude'),
             'longitude' => $request->input('longitude'),
-            'operating_hours' => $request->input('operating_hours'),
+            'operating_hours' => $request->has('operating_hours')
+                ? $request->input('operating_hours')
+                : $branch->operating_hours,
         ]);
 
         $branch->refresh();
@@ -75,6 +82,7 @@ class ManagerBranchController extends Controller
                     'address' => $branch->address,
                     'latitude' => $branch->latitude,
                     'longitude' => $branch->longitude,
+                    'operating_hours' => $branch->operating_hours,
                 ],
             ],
         );
@@ -106,6 +114,7 @@ class ManagerBranchController extends Controller
                 404,
             );
         }
+
         return $branch;
     }
 }

@@ -16,6 +16,8 @@ use App\Http\Controllers\Api\V1\Manager\ManagerBranchController;
 use App\Http\Controllers\Api\V1\Manager\ManagerDashboardController;
 use App\Http\Controllers\Api\V1\Manager\ManagerDeliveryController;
 use App\Http\Controllers\Api\V1\Manager\ManagerPackagesController;
+use App\Http\Controllers\Api\V1\Manager\ManagerPricingConfigController;
+use App\Http\Controllers\Api\V1\Manager\ManagerSettingsController;
 use App\Http\Controllers\Api\V1\Manager\ManagerStaffController;
 use App\Http\Controllers\Api\V1\Manager\ManualPaymentController as ManagerManualPaymentController;
 use App\Http\Controllers\Api\V1\NotificationController;
@@ -143,6 +145,10 @@ Route::prefix('v1')->group(function () {
         ->group(function () {
             Route::get('branch', [ManagerBranchController::class, 'show']);
             Route::put('branch', [ManagerBranchController::class, 'update']);
+            Route::get('settings', [ManagerSettingsController::class, 'index']);
+            Route::put('settings', [ManagerSettingsController::class, 'bulkUpdate']);
+            Route::get('pricing-config', [ManagerPricingConfigController::class, 'show']);
+            Route::put('pricing-config', [ManagerPricingConfigController::class, 'update']);
 
             // Staff
             Route::get('staff', [ManagerStaffController::class, 'index']);

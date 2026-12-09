@@ -10,6 +10,7 @@ use App\Models\User;
 use Database\Seeders\PricingConfigSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class DeliveryControllerTest extends TestCase
@@ -19,8 +20,8 @@ class DeliveryControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
     }
 
     protected function distributor(): User
@@ -223,14 +224,14 @@ class DeliveryControllerTest extends TestCase
             ->postJson('/api/v1/distributor/deliveries/price-preview', [
                 'service_type' => 'regional',
                 'pickup_branch_id' => $branch->id,
-                'bus_cargo_fare' => 3500,
             ]);
 
         $response
             ->assertStatus(200)
             ->assertJsonPath('data.service_type', 'regional')
-            ->assertJsonPath('data.bus_cargo_fare', 3500)
-            ->assertJsonPath('data.total_amount', 3500); // 0 ODS + 3500 fare
+            ->assertJsonPath('data.bus_cargo_fare', null)
+            ->assertJsonPath('data.ods_delivery_fee', 2000)
+            ->assertJsonPath('data.total_amount', 2000);
     }
 
     public function test_price_preview_validates_service_specific_fields(): void
@@ -300,6 +301,111 @@ class DeliveryControllerTest extends TestCase
             'product_name' => 'Salmon Oil',
             'product_code' => 'SLM-001',
             'quantity' => 2,
+        ]);
+    }
+
+    public function test_store_rejects_receive_delivery_outside_branch_hours(): void
+    {
+        $distributor = $this->distributor();
+        $branch = Branch::factory()->create([
+            'latitude' => -6.7924,
+            'longitude' => 39.2083,
+            'operating_hours' => [
+                'monday' => [
+                    'active' => true,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+            ],
+        ]);
+        $this->travelTo(Carbon::parse('2026-07-06 08:30:00', 'Africa/Dar_es_Salaam'));
+
+        $response = $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/deliveries', [
+                'service_type' => 'receive',
+                'pickup_branch_id' => $branch->id,
+                'destination_address' => '456 Upanga Road',
+                'destination_latitude' => -6.7890,
+                'destination_longitude' => 39.2200,
+                'items' => [['product_name' => 'Salmon Oil', 'quantity' => 1]],
+            ]);
+
+        $response
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'errors.service_type.0',
+                'Delivery requests can only be submitted during this branch\'s active days and hours.',
+            );
+        $this->assertDatabaseMissing('deliveries', [
+            'distributor_id' => $distributor->id,
+        ]);
+    }
+
+    public function test_store_accepts_delivery_at_branch_opening_time(): void
+    {
+        $distributor = $this->distributor();
+        $branch = Branch::factory()->create([
+            'operating_hours' => [
+                'monday' => [
+                    'active' => true,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+            ],
+        ]);
+        $this->travelTo(Carbon::parse('2026-07-06 09:00:00', 'Africa/Dar_es_Salaam'));
+
+        $response = $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/deliveries', [
+                'service_type' => 'receive',
+                'pickup_branch_id' => $branch->id,
+                'destination_address' => '456 Upanga Road',
+                'destination_latitude' => -6.7890,
+                'destination_longitude' => 39.2200,
+                'items' => [['product_name' => 'Salmon Oil', 'quantity' => 1]],
+            ]);
+
+        $response->assertCreated();
+        $this->assertDatabaseHas('deliveries', [
+            'distributor_id' => $distributor->id,
+            'pickup_branch_id' => $branch->id,
+        ]);
+    }
+
+    public function test_store_checks_nearest_branch_hours_for_personal_send_pickups(): void
+    {
+        $distributor = $this->distributor();
+        Branch::factory()->create([
+            'latitude' => -6.7924,
+            'longitude' => 39.2083,
+            'operating_hours' => [
+                'monday' => [
+                    'active' => true,
+                    'open' => '09:00',
+                    'close' => '17:00',
+                ],
+            ],
+        ]);
+        $this->travelTo(Carbon::parse('2026-07-06 18:00:00', 'Africa/Dar_es_Salaam'));
+
+        $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/deliveries', [
+                'service_type' => 'send',
+                'pickup_address' => '123 Kariakoo',
+                'pickup_latitude' => -6.7924,
+                'pickup_longitude' => 39.2083,
+                'recipient_name' => 'Jane Customer',
+                'recipient_phone' => '0755123456',
+                'destination_address' => '456 Upanga',
+                'destination_latitude' => -6.7890,
+                'destination_longitude' => 39.2200,
+                'items' => [['product_name' => 'Cal-Mag', 'quantity' => 1]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonStructure(['errors' => ['service_type']]);
+
+        $this->assertDatabaseMissing('deliveries', [
+            'distributor_id' => $distributor->id,
         ]);
     }
 
@@ -389,8 +495,8 @@ class DeliveryControllerTest extends TestCase
 
         $delivery = Delivery::latest('id')->first();
         $this->assertSame(3500.0, (float) $delivery->bus_cargo_fare);
-        // Default regional_minimum_fee = 0, so ods_fee = 0, total = 3500
-        $this->assertSame(3500.0, (float) $delivery->total_amount);
+        // The in-app total is the ODS fee; the transport fare is paid separately.
+        $this->assertSame(2000.0, (float) $delivery->total_amount);
     }
 
     // ─── store: validation ────────────────────────────────────
@@ -455,12 +561,12 @@ class DeliveryControllerTest extends TestCase
         $this->assertNull($item->product_name);
     }
 
-    public function test_store_requires_bus_cargo_fare_for_regional(): void
+    public function test_store_accepts_regional_delivery_without_bus_cargo_fare(): void
     {
         $distributor = $this->distributor();
         $branch = $this->branch();
 
-        $this->actingAs($distributor, 'api')
+        $response = $this->actingAs($distributor, 'api')
             ->postJson('/api/v1/distributor/deliveries', [
                 'service_type' => 'regional',
                 'pickup_branch_id' => $branch->id,
@@ -470,10 +576,15 @@ class DeliveryControllerTest extends TestCase
                 'destination_district' => 'Arusha City',
                 'destination_bus_stop' => 'Nairobi Road',
                 'items' => [['product_name' => 'X', 'quantity' => 1]],
-                // bus_cargo_fare missing
-            ])
-            ->assertStatus(422)
-            ->assertJsonStructure(['errors' => ['bus_cargo_fare']]);
+            ]);
+
+        $response
+            ->assertCreated()
+            ->assertJsonPath('data.bus_cargo_fare', null)
+            ->assertJsonPath('data.total_amount', 2000);
+
+        $delivery = Delivery::latest('id')->first();
+        $this->assertNull($delivery->bus_cargo_fare);
     }
 
     public function test_store_requires_branch_for_receive(): void

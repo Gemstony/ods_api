@@ -59,17 +59,17 @@ class PricingService
         $total = max(0.0, $odsFee - $discountAmount);
 
         return [
-            'distance_km'         => round($distanceKm, 2),
-            'rate_per_km'         => $rate,
-            'minimum_fee'         => $minFee,
-            'rounding_increment'  => $increment,
-            'calculated_fee'      => $calculated,
-            'ods_delivery_fee'    => $odsFee,
-            'bus_cargo_fare'      => null,
-            'discount_amount'     => $discountAmount,
-            'discount_reason'     => null,
-            'total_amount'        => $total,
-            'currency'            => 'TZS',
+            'distance_km' => round($distanceKm, 2),
+            'rate_per_km' => $rate,
+            'minimum_fee' => $minFee,
+            'rounding_increment' => $increment,
+            'calculated_fee' => $calculated,
+            'ods_delivery_fee' => $odsFee,
+            'bus_cargo_fare' => null,
+            'discount_amount' => $discountAmount,
+            'discount_reason' => null,
+            'total_amount' => $total,
+            'currency' => 'TZS',
         ];
     }
 
@@ -83,13 +83,16 @@ class PricingService
      * Formula:
      *   ods_fee  = round_up(max(regional_base_fee, regional_minimum_fee),
      *                       regional_rounding_increment)
-     *   total    = (ods_fee - discount) + bus_cargo_fare
+     *   total    = ods_fee - discount
+     *
+     * Bus/cargo fare is optional reference data, is paid separately to the
+     * transport provider, and is not part of the in-app payment amount.
      *
      * Distance/rate are 0 (not applicable for regional). Flutter's
      * `PricePreviewResult.fromJson` requires non-null, so we send 0.
      */
     public function previewRegional(
-        float $busCargoFare,
+        ?float $busCargoFare,
         float $discountAmount = 0.0,
     ): array {
         $base = (float) $this->config->regional_base_fee;
@@ -99,20 +102,22 @@ class PricingService
         $withMinimum = max($base, $minFee);
         $odsFee = $this->roundUp($withMinimum, $increment);
         $discountAmount = max(0.0, min($discountAmount, $odsFee));
-        $total = max(0.0, ($odsFee - $discountAmount) + $busCargoFare);
+        $total = max(0.0, $odsFee - $discountAmount);
 
         return [
-            'distance_km'         => 0.0,
-            'rate_per_km'         => 0.0,
-            'minimum_fee'         => $minFee,
-            'rounding_increment'  => $increment,
-            'calculated_fee'      => $odsFee,
-            'ods_delivery_fee'    => $odsFee,
-            'bus_cargo_fare'      => round($busCargoFare, 2),
-            'discount_amount'     => $discountAmount,
-            'discount_reason'     => null,
-            'total_amount'        => round($total, 2),
-            'currency'            => 'TZS',
+            'distance_km' => 0.0,
+            'rate_per_km' => 0.0,
+            'minimum_fee' => $minFee,
+            'rounding_increment' => $increment,
+            'calculated_fee' => $odsFee,
+            'ods_delivery_fee' => $odsFee,
+            'bus_cargo_fare' => $busCargoFare === null
+                ? null
+                : round($busCargoFare, 2),
+            'discount_amount' => $discountAmount,
+            'discount_reason' => null,
+            'total_amount' => round($total, 2),
+            'currency' => 'TZS',
         ];
     }
 
@@ -153,6 +158,7 @@ class PricingService
         if ($increment <= 0) {
             return round($amount, 2);
         }
+
         return (float) (ceil($amount / $increment) * $increment);
     }
 }

@@ -40,7 +40,7 @@ class RiderDeliveryController extends Controller
 
         $query = Delivery::query()
             ->where('rider_id', $riderId)
-            ->with(['items'])
+            ->with(['items', 'distributor', 'pickupBranch'])
             ->orderByDesc('created_at');
 
         if ($request->filled('status')) {
@@ -98,7 +98,7 @@ class RiderDeliveryController extends Controller
 
     public function show(Request $request, int $delivery): JsonResponse
     {
-        $model = Delivery::with(['items'])
+        $model = Delivery::with(['items', 'distributor', 'pickupBranch'])
             ->where('rider_id', $request->user()->id)
             ->where('id', $delivery)
             ->first();
@@ -242,7 +242,7 @@ class RiderDeliveryController extends Controller
             ]);
         }
 
-        $delivery->load(['items']);
+        $delivery->load(['items', 'distributor', 'pickupBranch']);
 
         return $this->success(new DeliveryResource($delivery), 'OK');
     }

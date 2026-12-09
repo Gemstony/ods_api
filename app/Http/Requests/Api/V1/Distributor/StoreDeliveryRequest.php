@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests\Api\V1\Distributor;
 
+use App\Models\Branch;
+use App\Services\Branches\BranchOperatingHours;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
 /**
@@ -12,7 +15,6 @@ use Illuminate\Validation\Rule;
  *   Receive  → pickup_branch_id + destination lat/lng
  *   Send     → pickup address + coords + recipient + destination
  *   Regional → pickup_branch_id + recipient + region/district/bus_stop
- *              + bus_cargo_fare
  *
  * Items: each row must have either an `exgo_order_id` (M-Commerce) OR
  * both `product_name` and `quantity` (WhatsApp order). Enforced in
@@ -86,7 +88,7 @@ class StoreDeliveryRequest extends FormRequest
             $rules['destination_region'] = ['required', 'string', 'max:100'];
             $rules['destination_district'] = ['required', 'string', 'max:100'];
             $rules['destination_bus_stop'] = ['required', 'string', 'max:150'];
-            $rules['bus_cargo_fare'] = ['required', 'numeric', 'min:0'];
+            $rules['bus_cargo_fare'] = ['sometimes', 'nullable', 'numeric', 'min:0'];
         }
 
         return $rules;
@@ -112,7 +114,65 @@ class StoreDeliveryRequest extends FormRequest
                     );
                 }
             }
+
+            $this->validateBranchOperatingHours($validator);
         });
+    }
+
+    private function validateBranchOperatingHours($validator): void
+    {
+        if ($validator->errors()->has('service_type')) {
+            return;
+        }
+
+        $branch = null;
+        if ($this->filled('pickup_branch_id')) {
+            $branch = Branch::query()->find($this->input('pickup_branch_id'));
+        } elseif (
+            $this->input('service_type') === 'send'
+            && is_numeric($this->input('pickup_latitude'))
+            && is_numeric($this->input('pickup_longitude'))
+        ) {
+            $latitude = (float) $this->input('pickup_latitude');
+            $longitude = (float) $this->input('pickup_longitude');
+            $branch = Branch::query()
+                ->where('status', Branch::STATUS_ACTIVE)
+                ->get()
+                ->sortBy(fn (Branch $candidate) => $this->distanceToBranch(
+                    $candidate,
+                    $latitude,
+                    $longitude,
+                ))
+                ->first();
+        }
+
+        if ($branch === null || $branch->operating_hours === null) {
+            return;
+        }
+
+        $localTime = Carbon::now('Africa/Dar_es_Salaam');
+        if (! BranchOperatingHours::isOpen($branch->operating_hours, $localTime)) {
+            $validator->errors()->add(
+                'service_type',
+                'Delivery requests can only be submitted during this branch\'s active days and hours.',
+            );
+        }
+    }
+
+    private function distanceToBranch(
+        Branch $branch,
+        float $latitude,
+        float $longitude,
+    ): float {
+        $latitudeDelta = deg2rad((float) $branch->latitude - $latitude);
+        $longitudeDelta = deg2rad((float) $branch->longitude - $longitude);
+        $startLatitude = deg2rad($latitude);
+        $branchLatitude = deg2rad((float) $branch->latitude);
+        $a = sin($latitudeDelta / 2) ** 2
+            + cos($startLatitude) * cos($branchLatitude)
+            * sin($longitudeDelta / 2) ** 2;
+
+        return 6371 * 2 * atan2(sqrt($a), sqrt(1 - $a));
     }
 
     public function messages(): array
@@ -134,7 +194,6 @@ class StoreDeliveryRequest extends FormRequest
             'destination_region.required' => 'Destination region is required.',
             'destination_district.required' => 'Destination district is required.',
             'destination_bus_stop.required' => 'Bus stop / collection point is required.',
-            'bus_cargo_fare.required' => 'Bus/cargo transport fare is required.',
             'bus_cargo_fare.min' => 'Transport fare cannot be negative.',
         ];
     }
