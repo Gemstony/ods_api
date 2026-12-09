@@ -27,7 +27,8 @@ use Illuminate\Support\Facades\Log;
  * Receive deliveries are assigned to riders at their pickup branch. Send
  * deliveries with a selected pickup branch use that branch; location pickups
  * go to the nearest active branch within the configured pickup radius.
- * Regional stays manual.
+ * Regional deliveries bypass rider assignment and are dispatched directly
+ * by the branch manager after payment.
  *
  * Concurrency: the riders query is wrapped in `lockForUpdate()` inside
  * the same transaction that writes both the delivery and the rider's

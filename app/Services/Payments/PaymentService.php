@@ -12,6 +12,7 @@ use App\Services\ClickPesa\ClickPesaClient;
 use App\Services\ClickPesa\ClickPesaException;
 use App\Services\ClickPesa\PaymentStatus;
 use App\Services\ClickPesa\UssdPushRequest;
+use App\Services\Notifications\NotificationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -29,7 +30,7 @@ class PaymentService
     public function __construct(
         private readonly ClickPesaClient $client,
         private readonly AuditLogger $auditLogger,
-        private readonly \App\Services\Notifications\NotificationService $notifications,
+        private readonly NotificationService $notifications,
     ) {}
 
     // ═════════════════════════════════════════════════════════
@@ -75,15 +76,15 @@ class PaymentService
             }
 
             return Payment::create([
-                'delivery_id'  => $delivery->id,
-                'stage'        => $stage,
-                'amount'       => $amount,
-                'currency'     => $delivery->currency ?? 'TZS',
-                'method'       => Payment::METHOD_CLICKPESA,
-                'status'       => Payment::STATUS_PENDING,
+                'delivery_id' => $delivery->id,
+                'stage' => $stage,
+                'amount' => $amount,
+                'currency' => $delivery->currency ?? 'TZS',
+                'method' => Payment::METHOD_CLICKPESA,
+                'status' => Payment::STATUS_PENDING,
                 'initiated_by' => $initiator->id,
                 'initiated_at' => now(),
-                'expires_at'   => now()->addMinutes(10),
+                'expires_at' => now()->addMinutes(10),
             ]);
         });
 
@@ -106,11 +107,11 @@ class PaymentService
                 ?? null;
 
             $payment->update([
-                'status'             => Payment::STATUS_PROCESSING,
+                'status' => Payment::STATUS_PROCESSING,
                 'provider_reference' => is_string($providerRef) ? $providerRef : null,
-                'metadata'           => [
+                'metadata' => [
                     'clickpesa_response' => $response,
-                    'correlation_id'     => $correlationId,
+                    'correlation_id' => $correlationId,
                 ],
             ]);
 
@@ -128,18 +129,18 @@ class PaymentService
                 description: "Initiated {$stage} payment for delivery {$delivery->tracking_id}.",
                 subject: $payment,
                 changes: [
-                    'amount'       => $payment->amount,
-                    'stage'        => $stage,
+                    'amount' => $payment->amount,
+                    'stage' => $stage,
                     'provider_ref' => $providerRef,
-                    'phone'        => $this->maskPhone($phoneNumber),
+                    'phone' => $this->maskPhone($phoneNumber),
                 ],
             );
 
             return $payment->fresh();
         } catch (ClickPesaException $e) {
             $payment->update([
-                'status'         => Payment::STATUS_FAILED,
-                'failed_at'      => now(),
+                'status' => Payment::STATUS_FAILED,
+                'failed_at' => now(),
                 'failure_reason' => substr($e->getMessage(), 0, 250),
             ]);
 
@@ -157,9 +158,9 @@ class PaymentService
                 description: "Payment initiation failed for delivery {$delivery->tracking_id}.",
                 subject: $payment,
                 changes: [
-                    'error'    => $e->getMessage(),
+                    'error' => $e->getMessage(),
                     'http_status' => $e->httpStatus,
-                    'log_id'   => $e->logId,
+                    'log_id' => $e->logId,
                 ],
             );
 
@@ -167,8 +168,7 @@ class PaymentService
         }
     }
 
-
-        // ═════════════════════════════════════════════════════════
+    // ═════════════════════════════════════════════════════════
     // Manual payments (Phase 13.7)
     // ═════════════════════════════════════════════════════════
 
@@ -226,16 +226,16 @@ class PaymentService
             }
 
             return Payment::create([
-                'delivery_id'  => $delivery->id,
-                'stage'        => $stage,
-                'amount'       => $amount,
-                'currency'     => $delivery->currency ?? 'TZS',
-                'method'       => $method,
-                'status'       => Payment::STATUS_PENDING,
+                'delivery_id' => $delivery->id,
+                'stage' => $stage,
+                'amount' => $amount,
+                'currency' => $delivery->currency ?? 'TZS',
+                'method' => $method,
+                'status' => Payment::STATUS_PENDING,
                 'initiated_by' => $initiator->id,
                 'initiated_at' => now(),
-                'expires_at'   => null, // no auto-expiry — Manager decides
-                'metadata'     => [
+                'expires_at' => null, // no auto-expiry — Manager decides
+                'metadata' => [
                     'manual_notes' => $notes,
                     'initiated_by_name' => $initiator->name,
                 ],
@@ -262,9 +262,9 @@ class PaymentService
             subject: $payment,
             changes: [
                 'amount' => $payment->amount,
-                'stage'  => $stage,
+                'stage' => $stage,
                 'method' => $method,
-                'notes'  => $notes,
+                'notes' => $notes,
             ],
         );
 
@@ -273,7 +273,7 @@ class PaymentService
         } catch (\Throwable $e) {
             Log::error('Notification write after manual payment initiate failed', [
                 'payment_id' => $payment->id,
-                'error'      => $e->getMessage(),
+                'error' => $e->getMessage(),
             ]);
         }
 
@@ -304,7 +304,7 @@ class PaymentService
         }
 
         $payment->update([
-            'status'  => Payment::STATUS_COMPLETED,
+            'status' => Payment::STATUS_COMPLETED,
             'paid_at' => now(),
         ]);
 
@@ -326,8 +326,8 @@ class PaymentService
             description: "Approved {$payment->method} payment {$payment->reference}.",
             subject: $payment,
             changes: [
-                'amount'      => $payment->amount,
-                'method'      => $payment->method,
+                'amount' => $payment->amount,
+                'method' => $payment->method,
                 'approved_by' => $approver->id,
             ],
         );
@@ -340,7 +340,7 @@ class PaymentService
         } catch (\Throwable $e) {
             Log::error('Notification write after manual payment approval failed', [
                 'payment_id' => $payment->id,
-                'error'      => $e->getMessage(),
+                'error' => $e->getMessage(),
             ]);
         }
 
@@ -370,8 +370,8 @@ class PaymentService
         }
 
         $payment->update([
-            'status'         => Payment::STATUS_FAILED,
-            'failed_at'      => now(),
+            'status' => Payment::STATUS_FAILED,
+            'failed_at' => now(),
             'failure_reason' => substr($reason, 0, 250),
         ]);
 
@@ -393,9 +393,9 @@ class PaymentService
             description: "Rejected {$payment->method} payment {$payment->reference}: {$reason}",
             subject: $payment,
             changes: [
-                'amount'      => $payment->amount,
-                'method'      => $payment->method,
-                'reason'      => $reason,
+                'amount' => $payment->amount,
+                'method' => $payment->method,
+                'reason' => $reason,
                 'rejected_by' => $approver->id,
             ],
         );
@@ -405,13 +405,13 @@ class PaymentService
         } catch (\Throwable $e) {
             Log::error('Notification write after manual payment rejection failed', [
                 'payment_id' => $payment->id,
-                'error'      => $e->getMessage(),
+                'error' => $e->getMessage(),
             ]);
         }
 
         return $payment->fresh();
     }
-    
+
     // ═════════════════════════════════════════════════════════
     // Sync (poll)
     // ═════════════════════════════════════════════════════════
@@ -433,10 +433,11 @@ class PaymentService
         } catch (ClickPesaException $e) {
             Log::warning('ClickPesa sync failed', [
                 'payment_id' => $payment->id,
-                'error'      => $e->getMessage(),
-                'http'       => $e->httpStatus,
-                'log_id'     => $e->logId,
+                'error' => $e->getMessage(),
+                'http' => $e->httpStatus,
+                'log_id' => $e->logId,
             ]);
+
             return $payment;
         }
 
@@ -471,12 +472,14 @@ class PaymentService
 
         if (! is_string($orderRef) || $orderRef === '') {
             $this->markCallbackFailed($callback, 'Missing orderReference in payload.');
+
             return;
         }
 
         $payment = Payment::where('reference', $orderRef)->first();
         if ($payment === null) {
             $this->markCallbackFailed($callback, "No payment matches reference '{$orderRef}'.");
+
             return;
         }
 
@@ -495,7 +498,7 @@ class PaymentService
             );
 
             $callback->update([
-                'processed_at'     => now(),
+                'processed_at' => now(),
                 'processing_error' => null,
             ]);
         } catch (\Throwable $e) {
@@ -514,14 +517,15 @@ class PaymentService
      *
      * @return bool True = state changed, false = no-op or rejected by terminal guard
      */
-       public function applyStatus(Payment $payment, PaymentStatus $clickPesa, array $providerPayload): bool
+    public function applyStatus(Payment $payment, PaymentStatus $clickPesa, array $providerPayload): bool
     {
         $newStatus = PaymentStatusMapper::toPaymentStatus($clickPesa);
         if ($newStatus === null) {
             Log::info('ClickPesa returned UNKNOWN status; state untouched', [
                 'payment_id' => $payment->id,
-                'raw'        => $providerPayload,
+                'raw' => $providerPayload,
             ]);
+
             return false;
         }
 
@@ -563,7 +567,7 @@ class PaymentService
                 $this->auditLogger->log(
                     auth()->user(),
                     action: 'payment.failed',
-                    description: "Payment {$locked->reference} failed: " . ($locked->failure_reason ?? 'unknown'),
+                    description: "Payment {$locked->reference} failed: ".($locked->failure_reason ?? 'unknown'),
                     subject: $locked,
                     changes: ['provider_payload' => $this->summarizePayload($providerPayload)],
                 );
@@ -583,7 +587,7 @@ class PaymentService
             } catch (\Throwable $e) {
                 Log::error('Notification write after payment status change failed', [
                     'payment_id' => $payment->id,
-                    'error'      => $e->getMessage(),
+                    'error' => $e->getMessage(),
                 ]);
             }
         }
@@ -603,17 +607,17 @@ class PaymentService
         ?string $error,
     ): void {
         PaymentTransaction::create([
-            'payment_id'         => $payment->id,
-            'type'               => $type,
-            'provider'           => 'clickpesa',
+            'payment_id' => $payment->id,
+            'type' => $type,
+            'provider' => 'clickpesa',
             'provider_reference' => $payment->provider_reference,
-            'status'             => $status,
-            'request_payload'    => $request,
-            'response_payload'   => $response,
-            'error_message'      => $error,
-            'attempted_at'       => now(),
-            'ip_address'         => request()?->ip(),
-            'user_agent'         => request()?->userAgent(),
+            'status' => $status,
+            'request_payload' => $request,
+            'response_payload' => $response,
+            'error_message' => $error,
+            'attempted_at' => now(),
+            'ip_address' => request()?->ip(),
+            'user_agent' => request()?->userAgent(),
         ]);
     }
 
@@ -621,13 +625,17 @@ class PaymentService
     // Internals
     // ═════════════════════════════════════════════════════════
 
-       private function markDeliveryPaidIfComplete(int $deliveryId): void
+    private function markDeliveryPaidIfComplete(int $deliveryId): void
     {
         DB::transaction(function () use ($deliveryId) {
             /** @var Delivery $delivery */
             $delivery = Delivery::whereKey($deliveryId)->lockForUpdate()->first();
-            if ($delivery === null) return;
-            if ($delivery->status !== Delivery::STATUS_PENDING_PAYMENT) return;
+            if ($delivery === null) {
+                return;
+            }
+            if ($delivery->status !== Delivery::STATUS_PENDING_PAYMENT) {
+                return;
+            }
 
             $outstanding = Payment::where('delivery_id', $deliveryId)
                 ->where('status', '!=', Payment::STATUS_COMPLETED)
@@ -643,20 +651,20 @@ class PaymentService
                     changes: ['status' => Delivery::STATUS_PAID],
                 );
 
-                // Phase 13.1 — notify branch receivers the package is ready.
+                // Regional packages notify branch managers; local packages
+                // notify receivers through the same readiness notification.
                 try {
                     $this->notifications->packageReady($delivery);
                 } catch (\Throwable $e) {
                     Log::error('Notification write after delivery paid failed', [
                         'delivery_id' => $delivery->id,
-                        'error'       => $e->getMessage(),
+                        'error' => $e->getMessage(),
                     ]);
                 }
             }
         });
     }
 
-    
     private function amountForStage(Delivery $delivery, string $stage): float
     {
         return match ($stage) {
@@ -673,11 +681,11 @@ class PaymentService
     {
         $callback->update([
             'processing_error' => substr($reason, 0, 250),
-            'processed_at'     => now(),
+            'processed_at' => now(),
         ]);
         Log::warning('ClickPesa webhook could not be processed', [
             'callback_id' => $callback->id,
-            'reason'      => $reason,
+            'reason' => $reason,
         ]);
     }
 
@@ -688,24 +696,29 @@ class PaymentService
             ?? $data['failure_reason']
             ?? $data['message']
             ?? null;
+
         return is_string($reason) ? substr($reason, 0, 250) : null;
     }
 
     private function summarizePayload(array $payload): array
     {
         $data = $payload['data'] ?? $payload;
+
         return [
-            'status'   => $data['status'] ?? null,
-            'id'       => $data['id'] ?? null,
-            'order'    => $data['orderReference'] ?? $data['order_reference'] ?? null,
-            'amount'   => $data['amount'] ?? null,
+            'status' => $data['status'] ?? null,
+            'id' => $data['id'] ?? null,
+            'order' => $data['orderReference'] ?? $data['order_reference'] ?? null,
+            'amount' => $data['amount'] ?? null,
             'currency' => $data['currency'] ?? null,
         ];
     }
 
     private function maskPhone(string $phone): string
     {
-        if (strlen($phone) < 6) return '***';
-        return substr($phone, 0, 3) . '***' . substr($phone, -3);
+        if (strlen($phone) < 6) {
+            return '***';
+        }
+
+        return substr($phone, 0, 3).'***'.substr($phone, -3);
     }
 }

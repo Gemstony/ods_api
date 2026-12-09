@@ -296,21 +296,32 @@ class NotificationService
             return;
         }
 
-        $receivers = User::query()
+        $isRegional = $delivery->service_type === Delivery::SERVICE_REGIONAL;
+        $staffRole = $isRegional ? Role::MANAGER : Role::RECEIVER;
+        $branchStaff = User::query()
             ->where('branch_id', $delivery->pickup_branch_id)
             ->where('status', User::STATUS_ACTIVE)
-            ->whereHas('role', fn ($q) => $q->where('name', Role::RECEIVER))
+            ->whereHas('role', fn ($q) => $q->where('name', $staffRole))
             ->get();
 
+        $title = $isRegional
+            ? 'Regional delivery ready for dispatch'
+            : 'Package ready for handover';
+        $body = $isRegional
+            ? $delivery->tracking_id.' is paid and ready for provider dispatch.'
+            : $delivery->tracking_id.' is at the branch and waiting for a rider to pick it up.';
+        $smsBody = $isRegional
+            ? "ODS: Regional package {$delivery->tracking_id} is paid and ready for provider dispatch."
+            : "ODS: Package {$delivery->tracking_id} is at the branch, ready for rider pickup.";
+
         $this->notifyMany(
-            users: $receivers,
+            users: $branchStaff,
             type: NotificationType::PackageReady,
-            title: 'Package ready for handover',
-            body: $delivery->tracking_id.' is at the branch and waiting '
-            .'for a rider to pick it up.',
+            title: $title,
+            body: $body,
             data: $this->smsData(
                 $this->deliveryPayload($delivery),
-                "ODS: Package {$delivery->tracking_id} is at the branch, ready for rider pickup.",
+                $smsBody,
             ),
             sendSms: false,
         );
@@ -390,7 +401,7 @@ class NotificationService
         // If the dispute named a specific user, they should know too.
         if ($dispute->against_user_id !== null) {
             $against = User::find($dispute->against_user_id);
-            if ($against !== null) {              
+            if ($against !== null) {
                 $targets[] = $against;
             }
         }
@@ -444,7 +455,7 @@ class NotificationService
 
     private function notifyRegionalRecipient(Delivery $delivery, bool $arrived): void
     {
-        if (!$delivery->isRegional() || empty($delivery->recipient_phone)) {
+        if (! $delivery->isRegional() || empty($delivery->recipient_phone)) {
             return;
         }
 
@@ -474,7 +485,7 @@ class NotificationService
 
     private function notifySendRecipient(Delivery $delivery, bool $delivered): void
     {
-        if (!$delivery->isSend() || empty($delivery->recipient_phone)) {
+        if (! $delivery->isSend() || empty($delivery->recipient_phone)) {
             return;
         }
 

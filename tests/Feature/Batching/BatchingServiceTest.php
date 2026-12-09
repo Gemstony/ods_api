@@ -5,7 +5,9 @@ namespace Tests\Feature\Batching;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\Role;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\Batching\BatchingService;
 use Database\Seeders\PricingConfigSeeder;
 use Database\Seeders\RoleSeeder;
@@ -20,9 +22,9 @@ class BatchingServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
-        (new SettingsSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
+        (new SettingsSeeder)->run();
     }
 
     protected function service(): BatchingService
@@ -120,7 +122,7 @@ class BatchingServiceTest extends TestCase
         $this->assertSame(0, $result->batchesCreated);
     }
 
-    // ─── Receive / Regional grouping ────────────────────────
+    // ─── Receive grouping ───────────────────────────────────
     public function test_batches_single_receive_delivery(): void
     {
         $branch = $this->branch();
@@ -154,20 +156,20 @@ class BatchingServiceTest extends TestCase
         $this->assertCount(2, $result->batchIds);
     }
 
-    public function test_receive_and_regional_get_separate_batches_even_from_same_branch(): void
+    public function test_regional_delivery_stays_paid_while_receive_delivery_batches(): void
     {
         $branch = $this->branch();
-        $this->receivePaid($branch);
-        $this->regionalPaid($branch);
+        $receive = $this->receivePaid($branch);
+        $regional = $this->regionalPaid($branch);
 
         $result = $this->service()->batchPendingDeliveries();
 
-        $this->assertSame(2, $result->batchesCreated);
-        $this->assertSame(2, $result->deliveriesBatched);
-        $hasReceiveBatch = collect($result->batchIds)->contains(fn ($id) => ! str_contains($id, 'REG'));
-        $hasRegionalBatch = collect($result->batchIds)->contains(fn ($id) => str_contains($id, 'REG'));
-        $this->assertTrue($hasReceiveBatch);
-        $this->assertTrue($hasRegionalBatch);
+        $this->assertSame(1, $result->batchesCreated);
+        $this->assertSame(1, $result->deliveriesBatched);
+        $this->assertSame(Delivery::STATUS_BATCHED, $receive->fresh()->status);
+        $this->assertNotNull($receive->fresh()->batch_id);
+        $this->assertSame(Delivery::STATUS_PAID, $regional->fresh()->status);
+        $this->assertNull($regional->fresh()->batch_id);
     }
 
     // ─── Send grouping ──────────────────────────────────────
@@ -316,8 +318,8 @@ class BatchingServiceTest extends TestCase
     public function test_audit_log_uses_authenticated_user_as_actor(): void
     {
         $branch = $this->branch();
-        $manager = \App\Models\User::factory()
-            ->role(\App\Models\Role::MANAGER)
+        $manager = User::factory()
+            ->role(Role::MANAGER)
             ->create(['branch_id' => $branch->id]);
         $this->receivePaid($branch);
 

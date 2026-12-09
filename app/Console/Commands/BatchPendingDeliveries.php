@@ -6,7 +6,7 @@ use App\Services\Batching\BatchingService;
 use Illuminate\Console\Command;
 
 /**
- * Groups all currently `paid` deliveries into batches.
+ * Groups eligible paid Receive and Send deliveries into batches.
  *
  * Usage:
  *   php artisan ods:batch-pending                 # all branches
@@ -20,7 +20,7 @@ class BatchPendingDeliveries extends Command
     protected $signature = 'ods:batch-pending
                             {--branch= : Limit to a single branch ID}';
 
-    protected $description = 'Group paid deliveries into batches for rider/dispatcher assignment.';
+    protected $description = 'Group paid Receive and Send deliveries into batches.';
 
     public function handle(BatchingService $service): int
     {
@@ -32,6 +32,7 @@ class BatchPendingDeliveries extends Command
 
         if ($result->skipped) {
             $this->warn("Skipped: {$result->skipReason}");
+
             return self::SUCCESS;
         }
 

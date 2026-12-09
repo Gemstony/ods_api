@@ -9,12 +9,12 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Groups `paid` deliveries into batches (Phase 10.1).
+ * Groups eligible paid Receive and Send deliveries into batches (Phase 10.1).
  *
  * Batching model — **fixed window**:
- *   - Each run collects all currently `paid` + un-batched deliveries
- *   - Groups by service_type + pickup_branch (receive/regional) or
- *     destination GPS bucket (send)
+ *   - Each run collects currently `paid` + un-batched Receive and Send
+ *     deliveries
+ *   - Groups Receive by pickup branch and Send by destination GPS bucket
  *   - Transitions each group to `batched` with a batch_id and a window
  *     of `batching.window_minutes` from now
  *   - Lone deliveries still batch (batch-of-1) — nobody gets stranded
@@ -23,18 +23,20 @@ use Illuminate\Support\Facades\DB;
  * assigns riders/dispatchers. Phase 10.3 schedules the job that calls
  * this service automatically.
  *
+ * Regional deliveries bypass batching and remain `paid` for direct manager
+ * dispatch through a bus/cargo provider.
+ *
  * "Same location" definition per service:
- *   Receive / Regional → same pickup_branch_id
- *   Send               → same rounded destination GPS (~11 km bucket)
+ *   Receive → same pickup_branch_id
+ *   Send    → same rounded destination GPS (~11 km bucket)
  *
  * Sends without GPS coordinates cannot be grouped and are counted as
- * `deliveriesSkipped` in the result. Receives/Regional without a branch
- * are likewise skipped (data-integrity edge case — should not occur in
- * practice but is defensive).
+ * `deliveriesSkipped` in the result. Receives without a branch are likewise
+ * skipped (data-integrity edge case — should not occur in practice but is
+ * defensive).
  *
- * Separate batches per service_type: a Receive and a Regional delivery
- * from the same branch form two batches, because their downstream
- * workflows diverge (rider pickup vs bus dispatch).
+ * Regional deliveries do not receive a batch because their provider-dispatch
+ * workflow is independent from local Receive and Send operations.
  *
  * **Audit actor:** the audit write uses `AuditLogger::log()` with the
  * currently authenticated user (if any). When run from the Manager API,
@@ -68,7 +70,11 @@ class BatchingService
 
         $query = Delivery::with('pickupBranch')
             ->where('status', Delivery::STATUS_PAID)
-            ->whereNull('batch_id');
+            ->whereNull('batch_id')
+            ->whereIn('service_type', [
+                Delivery::SERVICE_RECEIVE,
+                Delivery::SERVICE_SEND,
+            ]);
 
         if ($branchId !== null) {
             $query->where('pickup_branch_id', $branchId);
@@ -199,7 +205,7 @@ class BatchingService
 
     private function groupKey(Delivery $delivery): ?string
     {
-        if ($delivery->isReceive() || $delivery->isRegional()) {
+        if ($delivery->isReceive()) {
             if ($delivery->pickup_branch_id === null) {
                 return null;
             }
@@ -235,15 +241,6 @@ class BatchingService
         if ($sample->isReceive()) {
             return sprintf(
                 'BATCH-%s-%s-%s',
-                $this->branchCode($sample),
-                $timestamp,
-                $rand,
-            );
-        }
-
-        if ($sample->isRegional()) {
-            return sprintf(
-                'BATCH-REG-%s-%s-%s',
                 $this->branchCode($sample),
                 $timestamp,
                 $rand,

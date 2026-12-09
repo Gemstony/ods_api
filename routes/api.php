@@ -164,6 +164,14 @@ Route::prefix('v1')->group(function () {
             Route::get('dashboard', [ManagerDashboardController::class, 'index']);
             Route::get('packages', [ManagerPackagesController::class, 'index']);
 
+            // Regional delivery dispatch operations for the manager's branch.
+            Route::get('regional', [RegionalDispatcherController::class, 'index']);
+            Route::get('regional/{delivery}', [RegionalDispatcherController::class, 'show']);
+            Route::post('regional/{delivery}/assign', [RegionalDispatcherController::class, 'assign']);
+            Route::post('regional/{delivery}/dispatch', [RegionalDispatcherController::class, 'dispatch']);
+            Route::post('regional/{delivery}/confirm-arrival', [RegionalDispatcherController::class, 'confirmArrival']);
+            Route::get('regional/{delivery}/ticket', [RegionalDispatcherController::class, 'ticket']);
+
             // Orchestration
             Route::post('batching/run', [ManagerBatchingController::class, 'run']);
             Route::post('assignment/run', [ManagerAssignmentController::class, 'run']);

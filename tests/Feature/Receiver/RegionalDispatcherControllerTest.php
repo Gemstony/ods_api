@@ -19,8 +19,8 @@ class RegionalDispatcherControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
     }
 
     protected function branch(): Branch
@@ -28,11 +28,11 @@ class RegionalDispatcherControllerTest extends TestCase
         return Branch::factory()->create();
     }
 
-    protected function dispatcherReceiver(Branch $branch): User
+    protected function manager(Branch $branch): User
     {
-        return User::factory()->role(Role::RECEIVER)->create([
+        return User::factory()->role(Role::MANAGER)->create([
             'branch_id' => $branch->id,
-            'dispatcher_enabled' => true,
+            'dispatcher_enabled' => false,
         ]);
     }
 
@@ -55,14 +55,16 @@ class RegionalDispatcherControllerTest extends TestCase
     // ─── Auth + gate ──────────────────────────────────────────
     public function test_index_requires_authentication(): void
     {
-        $this->getJson('/api/v1/receiver/regional')->assertStatus(401);
+        $this->getJson('/api/v1/manager/regional')->assertStatus(401);
     }
 
-    public function test_index_rejects_non_receiver(): void
+    public function test_index_rejects_receiver_role(): void
     {
-        $manager = User::factory()->role(Role::MANAGER)->create();
-        $this->actingAs($manager, 'api')
-            ->getJson('/api/v1/receiver/regional')
+        $receiver = User::factory()->role(Role::RECEIVER)->create([
+            'dispatcher_enabled' => true,
+        ]);
+        $this->actingAs($receiver, 'api')
+            ->getJson('/api/v1/manager/regional')
             ->assertStatus(403);
     }
 
@@ -75,7 +77,7 @@ class RegionalDispatcherControllerTest extends TestCase
         ]);
 
         $this->actingAs($plainReceiver, 'api')
-            ->getJson('/api/v1/receiver/regional')
+            ->getJson('/api/v1/manager/regional')
             ->assertStatus(403);
     }
 
@@ -83,7 +85,7 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_index_returns_only_regional_deliveries(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
 
         $this->makeRegional($branch);
         Delivery::factory()->create([
@@ -93,7 +95,7 @@ class RegionalDispatcherControllerTest extends TestCase
         ]);
 
         $response = $this->actingAs($receiver, 'api')
-            ->getJson('/api/v1/receiver/regional');
+            ->getJson('/api/v1/manager/regional');
 
         $this->assertSame(1, $response->json('data.total'));
         $this->assertSame('regional', $response->json('data.data.0.service_type'));
@@ -102,13 +104,13 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_index_filters_by_status(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
 
         $this->makeRegional($branch, Delivery::STATUS_BATCHED);
         $this->makeRegional($branch, Delivery::STATUS_ASSIGNED);
 
         $response = $this->actingAs($receiver, 'api')
-            ->getJson('/api/v1/receiver/regional?status=batched');
+            ->getJson('/api/v1/manager/regional?status=batched');
 
         $this->assertCount(1, $response->json('data.data'));
         $this->assertSame('batched', $response->json('data.data.0.status'));
@@ -118,11 +120,11 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_assign_transitions_batched_to_assigned(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_BATCHED);
 
         $response = $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/assign");
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/assign");
 
         $response
             ->assertStatus(200)
@@ -138,11 +140,11 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_assign_422s_on_wrong_status(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_ASSIGNED);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/assign")
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/assign")
             ->assertStatus(422)
             ->assertJsonPath('errors.current_status', 'assigned')
             ->assertJsonPath('errors.expected_status', 'batched');
@@ -152,11 +154,11 @@ class RegionalDispatcherControllerTest extends TestCase
     {
         $branch = $this->branch();
         $otherBranch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($otherBranch);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/assign")
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/assign")
             ->assertStatus(404);
     }
 
@@ -164,12 +166,12 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_dispatch_transitions_assigned_to_dispatched(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_ASSIGNED);
         $delivery->update(['dispatcher_id' => $receiver->id]);
 
         $response = $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/dispatch", [
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [
                 'provider_name' => 'Kilimanjaro Express',
                 'provider_type' => 'bus',
                 'ticket_number' => 'TKT-1234',
@@ -202,7 +204,7 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_dispatch_inherits_transport_fare_from_bus_cargo_fare(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional(
             $branch,
             Delivery::STATUS_ASSIGNED,
@@ -211,7 +213,7 @@ class RegionalDispatcherControllerTest extends TestCase
         $delivery->update(['dispatcher_id' => $receiver->id]);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/dispatch", [
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [
                 'provider_name' => 'Express Bus',
                 'provider_type' => 'bus',
                 'ticket_number' => 'TKT-1',
@@ -227,7 +229,7 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_dispatch_allows_explicit_transport_fare_override(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional(
             $branch,
             Delivery::STATUS_ASSIGNED,
@@ -236,7 +238,7 @@ class RegionalDispatcherControllerTest extends TestCase
         $delivery->update(['dispatcher_id' => $receiver->id]);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/dispatch", [
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [
                 'provider_name' => 'Express Bus',
                 'provider_type' => 'bus',
                 'ticket_number' => 'TKT-1',
@@ -250,14 +252,14 @@ class RegionalDispatcherControllerTest extends TestCase
         $this->assertSame(5000.0, (float) $ticket->transport_fare);
     }
 
-    public function test_dispatch_422s_on_wrong_status(): void
+    public function test_dispatch_422s_when_delivery_is_still_pending_payment(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
-        $delivery = $this->makeRegional($branch, Delivery::STATUS_BATCHED);
+        $receiver = $this->manager($branch);
+        $delivery = $this->makeRegional($branch, Delivery::STATUS_PENDING_PAYMENT);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/dispatch", [
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [
                 'provider_name' => 'X',
                 'provider_type' => 'bus',
                 'ticket_number' => 'TKT-1',
@@ -265,34 +267,59 @@ class RegionalDispatcherControllerTest extends TestCase
                 'route_to' => 'B',
             ])
             ->assertStatus(422)
-            ->assertJsonPath('errors.current_status', 'batched')
-            ->assertJsonPath('errors.expected_status', 'assigned');
+            ->assertJsonPath('errors.current_status', 'pending_payment')
+            ->assertJsonPath(
+                'errors.expected_status',
+                'paid, batched, assigned',
+            );
     }
 
     public function test_dispatch_validates_provider_fields(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_ASSIGNED);
         $delivery->update(['dispatcher_id' => $receiver->id]);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/dispatch", [])
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [])
             ->assertStatus(422)
             ->assertJsonStructure(['errors' => [
                 'provider_name',
                 'provider_type',
-                'ticket_number',
                 'route_from',
                 'route_to',
             ]]);
+    }
+
+    public function test_dispatch_accepts_missing_ticket_number(): void
+    {
+        $branch = $this->branch();
+        $manager = $this->manager($branch);
+        $delivery = $this->makeRegional($branch, Delivery::STATUS_PAID);
+
+        $this->actingAs($manager, 'api')
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [
+                'provider_name' => 'Kilimanjaro Express',
+                'provider_type' => DispatcherTicket::PROVIDER_BUS,
+                'route_from' => 'Dar es Salaam',
+                'route_to' => 'Arusha',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', Delivery::STATUS_DISPATCHED)
+            ->assertJsonPath('data.dispatcher_ticket.ticket_number', null);
+
+        $this->assertDatabaseHas('dispatcher_tickets', [
+            'delivery_id' => $delivery->id,
+            'ticket_number' => null,
+        ]);
     }
 
     // ─── confirmArrival (9.5) ─────────────────────────────────
     public function test_confirm_arrival_transitions_dispatched_to_delivered(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_DISPATCHED);
         $delivery->update([
             'dispatcher_id' => $receiver->id,
@@ -300,7 +327,7 @@ class RegionalDispatcherControllerTest extends TestCase
         ]);
 
         $response = $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/confirm-arrival");
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/confirm-arrival");
 
         $response
             ->assertStatus(200)
@@ -318,12 +345,12 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_confirm_arrival_422s_on_wrong_status(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_ASSIGNED);
         $delivery->update(['dispatcher_id' => $receiver->id]);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/confirm-arrival")
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/confirm-arrival")
             ->assertStatus(422)
             ->assertJsonPath('errors.current_status', 'assigned')
             ->assertJsonPath('errors.expected_status', 'dispatched');
@@ -333,11 +360,11 @@ class RegionalDispatcherControllerTest extends TestCase
     {
         $branch = $this->branch();
         $otherBranch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($otherBranch, Delivery::STATUS_DISPATCHED);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/confirm-arrival")
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/confirm-arrival")
             ->assertStatus(404);
     }
 
@@ -351,14 +378,14 @@ class RegionalDispatcherControllerTest extends TestCase
         $delivery = $this->makeRegional($branch, Delivery::STATUS_DISPATCHED);
 
         $this->actingAs($plainReceiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/confirm-arrival")
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/confirm-arrival")
             ->assertStatus(403);
     }
 
     public function test_confirm_arrival_records_delivered_at_timestamp(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_DISPATCHED);
         $delivery->update([
             'dispatcher_id' => $receiver->id,
@@ -366,7 +393,7 @@ class RegionalDispatcherControllerTest extends TestCase
         ]);
 
         $this->actingAs($receiver, 'api')
-            ->postJson("/api/v1/receiver/regional/{$delivery->id}/confirm-arrival")
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/confirm-arrival")
             ->assertStatus(200);
 
         $fresh = $delivery->fresh();
@@ -382,7 +409,7 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_ticket_returns_existing_ticket(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_DISPATCHED);
         DispatcherTicket::factory()->create([
             'delivery_id' => $delivery->id,
@@ -391,7 +418,7 @@ class RegionalDispatcherControllerTest extends TestCase
         ]);
 
         $this->actingAs($receiver, 'api')
-            ->getJson("/api/v1/receiver/regional/{$delivery->id}/ticket")
+            ->getJson("/api/v1/manager/regional/{$delivery->id}/ticket")
             ->assertStatus(200)
             ->assertJsonPath('data.ticket_number', 'TKT-EXIST');
     }
@@ -399,11 +426,127 @@ class RegionalDispatcherControllerTest extends TestCase
     public function test_ticket_404s_when_none_exists(): void
     {
         $branch = $this->branch();
-        $receiver = $this->dispatcherReceiver($branch);
+        $receiver = $this->manager($branch);
         $delivery = $this->makeRegional($branch, Delivery::STATUS_ASSIGNED);
 
         $this->actingAs($receiver, 'api')
-            ->getJson("/api/v1/receiver/regional/{$delivery->id}/ticket")
+            ->getJson("/api/v1/manager/regional/{$delivery->id}/ticket")
             ->assertStatus(404);
+    }
+
+    public function test_manager_can_complete_regional_dispatch_for_own_branch(): void
+    {
+        $branch = $this->branch();
+        $manager = User::factory()->role(Role::MANAGER)->create([
+            'branch_id' => $branch->id,
+            'dispatcher_enabled' => false,
+        ]);
+        $delivery = $this->makeRegional($branch, Delivery::STATUS_PAID);
+
+        $this->actingAs($manager, 'api')
+            ->getJson('/api/v1/manager/regional')
+            ->assertStatus(200)
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.data.0.id', $delivery->id)
+            ->assertJsonPath('data.data.0.status', Delivery::STATUS_PAID);
+
+        $this->actingAs($manager, 'api')
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [
+                'provider_name' => 'Kilimanjaro Express',
+                'provider_type' => DispatcherTicket::PROVIDER_BUS,
+                'ticket_number' => 'MGR-TKT-123',
+                'route_from' => 'Dar es Salaam',
+                'route_to' => 'Arusha',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', Delivery::STATUS_DISPATCHED)
+            ->assertJsonPath(
+                'data.dispatcher_ticket.ticket_number',
+                'MGR-TKT-123',
+            );
+
+        $this->actingAs($manager, 'api')
+            ->postJson(
+                "/api/v1/manager/regional/{$delivery->id}/confirm-arrival",
+            )
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', Delivery::STATUS_DELIVERED);
+
+        $this->assertDatabaseHas('deliveries', [
+            'id' => $delivery->id,
+            'status' => Delivery::STATUS_DELIVERED,
+            'dispatcher_id' => $manager->id,
+        ]);
+    }
+
+    public function test_manager_regional_operations_are_scoped_to_their_branch(): void
+    {
+        $managerBranch = $this->branch();
+        $otherBranchDelivery = $this->makeRegional($this->branch());
+        $manager = User::factory()->role(Role::MANAGER)->create([
+            'branch_id' => $managerBranch->id,
+            'dispatcher_enabled' => false,
+        ]);
+
+        $this->actingAs($manager, 'api')
+            ->getJson('/api/v1/manager/regional')
+            ->assertStatus(200)
+            ->assertJsonPath('data.total', 0);
+
+        $this->actingAs($manager, 'api')
+            ->postJson("/api/v1/manager/regional/{$otherBranchDelivery->id}/dispatch", [
+                'provider_name' => 'Kilimanjaro Express',
+                'provider_type' => DispatcherTicket::PROVIDER_BUS,
+                'ticket_number' => 'MGR-TKT-404',
+                'route_from' => 'Dar es Salaam',
+                'route_to' => 'Arusha',
+            ])
+            ->assertStatus(404);
+    }
+
+    public function test_receiver_cannot_access_manager_regional_routes(): void
+    {
+        $branch = $this->branch();
+        $receiver = User::factory()->role(Role::RECEIVER)->create([
+            'branch_id' => $branch->id,
+            'dispatcher_enabled' => true,
+        ]);
+
+        $this->actingAs($receiver, 'api')
+            ->getJson('/api/v1/manager/regional')
+            ->assertStatus(403);
+    }
+
+    public function test_receiver_cannot_assign_regional_delivery(): void
+    {
+        $branch = $this->branch();
+        $receiver = User::factory()->role(Role::RECEIVER)->create([
+            'branch_id' => $branch->id,
+            'dispatcher_enabled' => true,
+        ]);
+        $delivery = $this->makeRegional($branch, Delivery::STATUS_BATCHED);
+
+        $this->actingAs($receiver, 'api')
+            ->postJson("/api/v1/receiver/regional/{$delivery->id}/assign")
+            ->assertStatus(403)
+            ->assertJsonPath(
+                'message',
+                'Regional dispatch operations are managed by branch managers.',
+            );
+    }
+
+    public function test_dispatcher_enabled_receiver_can_read_regional_history(): void
+    {
+        $branch = $this->branch();
+        $receiver = User::factory()->role(Role::RECEIVER)->create([
+            'branch_id' => $branch->id,
+            'dispatcher_enabled' => true,
+        ]);
+        $delivery = $this->makeRegional($branch, Delivery::STATUS_DISPATCHED);
+
+        $this->actingAs($receiver, 'api')
+            ->getJson('/api/v1/receiver/regional?status=dispatched')
+            ->assertStatus(200)
+            ->assertJsonPath('data.data.0.id', $delivery->id);
     }
 }

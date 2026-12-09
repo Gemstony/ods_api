@@ -33,7 +33,7 @@ class DispatchRegionalRequest extends FormRequest
                     DispatcherTicket::PROVIDER_OTHER,
                 ]),
             ],
-            'ticket_number' => ['required', 'string', 'max:100'],
+            'ticket_number' => ['nullable', 'string', 'max:100'],
             'route_from' => ['required', 'string', 'max:100'],
             'route_to' => ['required', 'string', 'max:100'],
             'transport_fare' => ['nullable', 'numeric', 'min:0'],

@@ -5,7 +5,6 @@ namespace Tests\Feature\Payments;
 use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\Payment;
-use App\Models\PaymentTransaction;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Payments\PaymentException;
@@ -23,17 +22,17 @@ class PaymentServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
         config([
-            'clickpesa.base_url'          => 'https://sandbox.clickpesa.com',
-            'clickpesa.client_id'         => 'test-client',
-            'clickpesa.client_secret'     => 'test-secret',
-            'clickpesa.currency'          => 'TZS',
-            'clickpesa.timeout'           => 5,
-            'clickpesa.connect_timeout'   => 2,
+            'clickpesa.base_url' => 'https://sandbox.clickpesa.com',
+            'clickpesa.client_id' => 'test-client',
+            'clickpesa.client_secret' => 'test-secret',
+            'clickpesa.currency' => 'TZS',
+            'clickpesa.timeout' => 5,
+            'clickpesa.connect_timeout' => 2,
             'clickpesa.token_ttl_minutes' => 55,
-            'clickpesa.webhook_secret'    => 'whsec-test',
+            'clickpesa.webhook_secret' => 'whsec-test',
         ]);
     }
 
@@ -52,14 +51,14 @@ class PaymentServiceTest extends TestCase
     protected function pendingDelivery(User $distributor, array $overrides = []): Delivery
     {
         return Delivery::factory()->create(array_merge([
-            'distributor_id'     => $distributor->id,
-            'service_type'       => Delivery::SERVICE_RECEIVE,
-            'status'             => Delivery::STATUS_PENDING_PAYMENT,
-            'total_amount'       => 5000,
-            'ods_delivery_fee'   => 5000,
-            'discount_amount'    => 0,
-            'bus_cargo_fare'     => null,
-            'currency'           => 'TZS',
+            'distributor_id' => $distributor->id,
+            'service_type' => Delivery::SERVICE_RECEIVE,
+            'status' => Delivery::STATUS_PENDING_PAYMENT,
+            'total_amount' => 5000,
+            'ods_delivery_fee' => 5000,
+            'discount_amount' => 0,
+            'bus_cargo_fare' => null,
+            'currency' => 'TZS',
         ], $overrides));
     }
 
@@ -68,9 +67,9 @@ class PaymentServiceTest extends TestCase
         Http::fake([
             '*/third-parties/generate-token' => Http::response(['token' => 'Bearer t'], 200),
             '*/third-parties/payments/initiate-ussd-push-request' => Http::response(array_merge([
-                'id'             => 'CP-123',
+                'id' => 'CP-123',
                 'orderReference' => 'PAY-X',
-                'status'         => 'PENDING',
+                'status' => 'PENDING',
             ], $response), 200),
         ]);
     }
@@ -107,8 +106,8 @@ class PaymentServiceTest extends TestCase
 
         $this->assertDatabaseHas('payment_transactions', [
             'payment_id' => $payment->id,
-            'type'       => 'initiate',
-            'status'     => 'success',
+            'type' => 'initiate',
+            'status' => 'success',
         ]);
     }
 
@@ -156,10 +155,10 @@ class PaymentServiceTest extends TestCase
     {
         $delivery = $this->pendingDelivery($this->distributor());
         Payment::factory()->create([
-            'delivery_id'  => $delivery->id,
-            'stage'        => Payment::STAGE_FULL,
-            'status'       => Payment::STATUS_COMPLETED,
-            'amount'       => 5000,
+            'delivery_id' => $delivery->id,
+            'stage' => Payment::STAGE_FULL,
+            'status' => Payment::STATUS_COMPLETED,
+            'amount' => 5000,
             'initiated_by' => $delivery->distributor_id,
             'initiated_at' => now(),
         ]);
@@ -211,7 +210,7 @@ class PaymentServiceTest extends TestCase
             '*/third-parties/payments/PAY-*' => Http::response([
                 'status' => 'SUCCESS',
                 'amount' => '5000',
-                'id'     => 'CP-123',
+                'id' => 'CP-123',
             ], 200),
         ]);
 
@@ -241,7 +240,7 @@ class PaymentServiceTest extends TestCase
 
         $this->assertDatabaseHas('payment_transactions', [
             'payment_id' => $payment->id,
-            'type'       => 'verify',
+            'type' => 'verify',
         ]);
     }
 
@@ -249,13 +248,13 @@ class PaymentServiceTest extends TestCase
     {
         $delivery = $this->pendingDelivery($this->distributor());
         $payment = Payment::factory()->create([
-            'delivery_id'  => $delivery->id,
-            'stage'        => Payment::STAGE_FULL,
-            'status'       => Payment::STATUS_COMPLETED,
-            'amount'       => 5000,
+            'delivery_id' => $delivery->id,
+            'stage' => Payment::STAGE_FULL,
+            'status' => Payment::STATUS_COMPLETED,
+            'amount' => 5000,
             'initiated_by' => $delivery->distributor_id,
             'initiated_at' => now(),
-            'paid_at'      => now(),
+            'paid_at' => now(),
         ]);
 
         Http::fake(); // no calls should be made
@@ -270,10 +269,10 @@ class PaymentServiceTest extends TestCase
     public function test_delivery_paid_when_all_stages_complete(): void
     {
         $delivery = $this->pendingDelivery($this->distributor(), [
-            'service_type'   => Delivery::SERVICE_REGIONAL,
+            'service_type' => Delivery::SERVICE_REGIONAL,
             'ods_delivery_fee' => 2000,
-            'bus_cargo_fare'   => 3500,
-            'total_amount'     => 5500,
+            'bus_cargo_fare' => 3500,
+            'total_amount' => 5500,
         ]);
 
         // Seed both payments in completed state (except we're testing transition via service)
@@ -281,19 +280,19 @@ class PaymentServiceTest extends TestCase
         $delivery->update(['status' => Delivery::STATUS_PENDING_PAYMENT]);
 
         Payment::factory()->create([
-            'delivery_id'  => $delivery->id,
-            'stage'        => Payment::STAGE_ODS_FEE,
-            'status'       => Payment::STATUS_COMPLETED,
-            'amount'       => 2000,
+            'delivery_id' => $delivery->id,
+            'stage' => Payment::STAGE_ODS_FEE,
+            'status' => Payment::STATUS_COMPLETED,
+            'amount' => 2000,
             'initiated_by' => $delivery->distributor_id,
             'initiated_at' => now()->subMinutes(10),
-            'paid_at'      => now()->subMinutes(9),
+            'paid_at' => now()->subMinutes(9),
         ]);
         $transport = Payment::factory()->create([
-            'delivery_id'  => $delivery->id,
-            'stage'        => Payment::STAGE_TRANSPORT_FARE,
-            'status'       => Payment::STATUS_PROCESSING,
-            'amount'       => 3500,
+            'delivery_id' => $delivery->id,
+            'stage' => Payment::STAGE_TRANSPORT_FARE,
+            'status' => Payment::STATUS_PROCESSING,
+            'amount' => 3500,
             'initiated_by' => $delivery->distributor_id,
             'initiated_at' => now()->subMinute(),
         ]);
@@ -309,29 +308,68 @@ class PaymentServiceTest extends TestCase
         $this->assertSame(Delivery::STATUS_PAID, $delivery->fresh()->status);
     }
 
+    public function test_regional_ods_payment_makes_delivery_ready_for_manager_dispatch(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = User::factory()->role(Role::MANAGER)->create([
+            'branch_id' => $branch->id,
+        ]);
+        $distributor = $this->distributor();
+        $delivery = $this->pendingDelivery($distributor, [
+            'pickup_branch_id' => $branch->id,
+            'service_type' => Delivery::SERVICE_REGIONAL,
+            'ods_delivery_fee' => 2000,
+            'bus_cargo_fare' => null,
+            'total_amount' => 2000,
+        ]);
+        $payment = Payment::factory()->create([
+            'delivery_id' => $delivery->id,
+            'stage' => Payment::STAGE_ODS_FEE,
+            'status' => Payment::STATUS_PROCESSING,
+            'amount' => 2000,
+            'initiated_by' => $distributor->id,
+            'initiated_at' => now()->subMinute(),
+        ]);
+
+        Http::fake([
+            '*/third-parties/generate-token' => Http::response(['token' => 'Bearer t'], 200),
+            '*/third-parties/payments/PAY-*' => Http::response(['status' => 'SUCCESS'], 200),
+        ]);
+
+        $this->service()->syncPayment($payment);
+
+        $this->assertSame(Delivery::STATUS_PAID, $delivery->fresh()->status);
+        $this->assertNull($delivery->fresh()->batch_id);
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $manager->id,
+            'type' => 'package.ready',
+            'title' => 'Regional delivery ready for dispatch',
+        ]);
+    }
+
     public function test_delivery_stays_pending_when_one_stage_outstanding(): void
     {
         $delivery = $this->pendingDelivery($this->distributor(), [
-            'service_type'   => Delivery::SERVICE_REGIONAL,
+            'service_type' => Delivery::SERVICE_REGIONAL,
             'ods_delivery_fee' => 2000,
-            'bus_cargo_fare'   => 3500,
-            'total_amount'     => 5500,
+            'bus_cargo_fare' => 3500,
+            'total_amount' => 5500,
         ]);
 
         Payment::factory()->create([
-            'delivery_id'  => $delivery->id,
-            'stage'        => Payment::STAGE_ODS_FEE,
-            'status'       => Payment::STATUS_COMPLETED,
-            'amount'       => 2000,
+            'delivery_id' => $delivery->id,
+            'stage' => Payment::STAGE_ODS_FEE,
+            'status' => Payment::STATUS_COMPLETED,
+            'amount' => 2000,
             'initiated_by' => $delivery->distributor_id,
             'initiated_at' => now()->subMinutes(10),
-            'paid_at'      => now()->subMinutes(9),
+            'paid_at' => now()->subMinutes(9),
         ]);
         $transport = Payment::factory()->create([
-            'delivery_id'  => $delivery->id,
-            'stage'        => Payment::STAGE_TRANSPORT_FARE,
-            'status'       => Payment::STATUS_PROCESSING,
-            'amount'       => 3500,
+            'delivery_id' => $delivery->id,
+            'stage' => Payment::STAGE_TRANSPORT_FARE,
+            'status' => Payment::STATUS_PROCESSING,
+            'amount' => 3500,
             'initiated_by' => $delivery->distributor_id,
             'initiated_at' => now()->subMinute(),
         ]);

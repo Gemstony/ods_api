@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Notifications;
 
+use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\Notification;
 use App\Models\Payment;
@@ -22,9 +23,9 @@ class NotificationServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
-        (new SettingsSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
+        (new SettingsSeeder)->run();
     }
 
     protected function service(): NotificationService
@@ -150,7 +151,7 @@ class NotificationServiceTest extends TestCase
 
     public function test_package_ready_notifies_branch_receivers(): void
     {
-        $branch = \App\Models\Branch::factory()->create();
+        $branch = Branch::factory()->create();
         $receiver = User::factory()->role(Role::RECEIVER)->create([
             'branch_id' => $branch->id,
         ]);
@@ -165,6 +166,36 @@ class NotificationServiceTest extends TestCase
         $this->service()->packageReady($delivery);
 
         $this->assertDatabaseHas('notifications', [
+            'user_id' => $receiver->id,
+            'type' => 'package.ready',
+        ]);
+    }
+
+    public function test_regional_package_ready_notifies_branch_managers_only(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = User::factory()->role(Role::MANAGER)->create([
+            'branch_id' => $branch->id,
+        ]);
+        $receiver = User::factory()->role(Role::RECEIVER)->create([
+            'branch_id' => $branch->id,
+        ]);
+        $distributor = $this->distributor();
+        $delivery = Delivery::factory()->create([
+            'distributor_id' => $distributor->id,
+            'pickup_branch_id' => $branch->id,
+            'service_type' => Delivery::SERVICE_REGIONAL,
+            'status' => Delivery::STATUS_PAID,
+        ]);
+
+        $this->service()->packageReady($delivery);
+
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $manager->id,
+            'type' => 'package.ready',
+            'title' => 'Regional delivery ready for dispatch',
+        ]);
+        $this->assertDatabaseMissing('notifications', [
             'user_id' => $receiver->id,
             'type' => 'package.ready',
         ]);
