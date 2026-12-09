@@ -118,6 +118,12 @@ class DeliveryResource extends JsonResource
                     'phone' => $this->distributor->phone,
                 ] : null;
             }),
+            'rider' => $this->whenLoaded('rider', function () {
+                return $this->rider ? [
+                    'id' => $this->rider->id,
+                    'name' => $this->rider->name,
+                ] : null;
+            }),
             'pickup_branch' => $this->whenLoaded('pickupBranch', function () {
                 return $this->pickupBranch ? [
                     'id' => $this->pickupBranch->id,

@@ -13,6 +13,7 @@ use App\Services\Notifications\NotificationService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Assigns `batched` Receive and Send deliveries to waiting riders.
@@ -30,9 +31,9 @@ use Illuminate\Support\Facades\Log;
  * Regional deliveries bypass rider assignment and are dispatched directly
  * by the branch manager after payment.
  *
- * Concurrency: the riders query is wrapped in `lockForUpdate()` inside
- * the same transaction that writes both the delivery and the rider's
- * `is_available` flag. Two simultaneous runs can't double-assign.
+ * Concurrency: riders and eligible deliveries are locked and rechecked
+ * inside the same transaction that updates both delivery and rider state.
+ * A stale scheduled-job result cannot overwrite a manager's assignment.
  *
  * If there are more deliveries than waiting riders, excess deliveries
  * stay `batched` and retry on the next run (10.3 schedules this).
@@ -142,20 +143,42 @@ class AssignmentService
                 $deliveryGroups = $this->groupNearbyDeliveries($branchDeliveries);
 
                 foreach ($deliveryGroups as $deliveryGroup) {
+                    $eligibleGroup = [];
+                    foreach ($deliveryGroup as $candidate) {
+                        $lockedDelivery = Delivery::query()
+                            ->whereKey($candidate->id)
+                            ->where('status', Delivery::STATUS_BATCHED)
+                            ->whereNull('rider_id')
+                            ->whereIn('service_type', [
+                                Delivery::SERVICE_RECEIVE,
+                                Delivery::SERVICE_SEND,
+                            ])
+                            ->lockForUpdate()
+                            ->first();
+
+                        if ($lockedDelivery !== null) {
+                            $eligibleGroup[] = $lockedDelivery;
+                        }
+                    }
+
+                    if ($eligibleGroup === []) {
+                        continue;
+                    }
+
                     if ($riderIndex >= $riders->count()) {
-                        $unassigned += count($deliveryGroup);
+                        $unassigned += count($eligibleGroup);
 
                         continue;
                     }
 
                     $rider = $riders[$riderIndex];
-                    $assignmentGroupId = count($deliveryGroup) > 1
+                    $assignmentGroupId = count($eligibleGroup) > 1
                         ? 'AG-'.strtoupper(bin2hex(random_bytes(6)))
                         : null;
                     $assignedAt = now();
                     $expiresAt = $assignedAt->copy()->addMinutes($timeoutMinutes);
 
-                    foreach ($deliveryGroup as $delivery) {
+                    foreach ($eligibleGroup as $delivery) {
                         $delivery->update([
                             'rider_id' => $rider->id,
                             'status' => Delivery::STATUS_ASSIGNED,
@@ -221,6 +244,141 @@ class AssignmentService
             assignments: $made,
             runAt: now(),
         );
+    }
+
+    /**
+     * Assign one Receive package to a manager-selected rider. Existing offers
+     * may only be changed while the assigned rider has not accepted them.
+     */
+    public function assignPackageToRider(
+        int $deliveryId,
+        int $riderId,
+        int $branchId,
+    ): Delivery {
+        return DB::transaction(function () use ($deliveryId, $riderId, $branchId): Delivery {
+            $deliveryScope = Delivery::query()
+                ->whereKey($deliveryId)
+                ->where('pickup_branch_id', $branchId)
+                ->where('service_type', Delivery::SERVICE_RECEIVE);
+            $deliveryScope->firstOrFail();
+
+            $rider = User::query()
+                ->whereKey($riderId)
+                ->where('branch_id', $branchId)
+                ->where('status', User::STATUS_ACTIVE)
+                ->where('is_available', true)
+                ->whereHas('role', fn ($query) => $query->where('name', Role::RIDER))
+                ->lockForUpdate()
+                ->first();
+
+            if ($rider === null) {
+                throw ValidationException::withMessages([
+                    'rider_id' => 'Choose an active, available rider from your branch.',
+                ]);
+            }
+
+            $delivery = Delivery::query()
+                ->whereKey($deliveryId)
+                ->where('pickup_branch_id', $branchId)
+                ->where('service_type', Delivery::SERVICE_RECEIVE)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $canAssign = in_array($delivery->status, [
+                Delivery::STATUS_PAID,
+                Delivery::STATUS_BATCHED,
+            ], true)
+                && $delivery->rider_id === null
+                && $delivery->accepted_at === null;
+            $canReassign = $delivery->status === Delivery::STATUS_ASSIGNED
+                && $delivery->rider_id !== null
+                && $delivery->accepted_at === null;
+
+            if (! $canAssign && ! $canReassign) {
+                throw ValidationException::withMessages([
+                    'delivery' => 'This package can only be assigned or changed before the rider accepts it.',
+                ]);
+            }
+
+            if ($delivery->rider_id !== null && (int) $delivery->rider_id === $riderId) {
+                throw ValidationException::withMessages([
+                    'rider_id' => 'Choose a different rider for reassignment.',
+                ]);
+            }
+
+            if (! $rider->is_available || $rider->status !== User::STATUS_ACTIVE) {
+                throw ValidationException::withMessages([
+                    'rider_id' => 'Choose an active, available rider from your branch.',
+                ]);
+            }
+
+            $previousRider = $delivery->rider_id === null
+                ? null
+                : User::query()->lockForUpdate()->find($delivery->rider_id);
+
+            if ($previousRider !== null) {
+                Notification::query()
+                    ->where('user_id', $previousRider->id)
+                    ->where('type', 'delivery.assigned')
+                    ->where('status', Notification::STATUS_PENDING)
+                    ->where('data->delivery_id', $delivery->id)
+                    ->update(['expires_at' => now()]);
+            }
+
+            $previousRiderId = $delivery->rider_id;
+            $previousStatus = $delivery->status;
+            $assignedAt = now();
+            $timeoutMinutes = (int) Setting::get(
+                'location.assignment_timeout_minutes',
+                5,
+            );
+
+            $delivery->update([
+                'rider_id' => $rider->id,
+                'status' => Delivery::STATUS_ASSIGNED,
+                'assigned_at' => $assignedAt,
+                'assignment_expires_at' => $assignedAt->copy()->addMinutes($timeoutMinutes),
+                'accepted_at' => null,
+                'assignment_group_id' => null,
+            ]);
+            $rider->markBusy();
+
+            if (
+                $previousRider !== null
+                && (int) $previousRider->branch_id === $branchId
+                && $previousRider->status === User::STATUS_ACTIVE
+                && $previousRider->currentDelivery() === null
+            ) {
+                $previousRider->markAvailable();
+            }
+
+            $this->auditLogger->logCurrentUser(
+                action: 'delivery.manager_assigned',
+                description: sprintf(
+                    'Manager assigned delivery %s to rider %s.',
+                    $delivery->tracking_id,
+                    $rider->name,
+                ),
+                subject: $delivery,
+                changes: [
+                    'previous_rider_id' => $previousRiderId,
+                    'rider_id' => $rider->id,
+                    'previous_status' => $previousStatus,
+                    'status' => Delivery::STATUS_ASSIGNED,
+                ],
+            );
+
+            try {
+                $this->notifications->deliveryAssigned($delivery->fresh());
+            } catch (\Throwable $e) {
+                Log::error(
+                    'Notification write after manager assignment failed',
+                    ['delivery_id' => $delivery->id, 'error' => $e->getMessage()],
+                );
+            }
+
+            return $delivery->fresh(['items', 'rider']);
+        });
     }
 
     /**

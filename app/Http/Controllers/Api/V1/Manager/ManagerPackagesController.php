@@ -15,13 +15,15 @@ use Illuminate\Http\Request;
  * Endpoint:
  *   GET /manager/packages
  *
- * "Packages at branch" = deliveries physically sitting at the branch,
- * waiting for a Rider to pick them up. Two statuses qualify:
+ * "Packages at branch" = Receive deliveries physically sitting at the branch.
+ * Paid and batched packages can be assigned; assigned packages remain here
+ * until the Rider accepts. Regional deliveries use the manager dispatch flow.
+ *
+ * Accepted and later statuses are excluded because the Rider has accepted
+ * the offer or picked up the package.
  *   - paid     — payment complete, no rider yet
  *   - batched  — part of a batching group, still at branch
- *
- * Send deliveries are excluded because they originate from the
- * distributor's location, not from the branch.
+ *   - assigned — rider has not accepted the offer yet
  *
  * Each delivery carries a virtual `hours_at_branch` attribute,
  * computed server-side from the delivery's `created_at`. Ordered
@@ -42,18 +44,23 @@ class ManagerPackagesController extends Controller
             );
         }
 
-        $packages = Delivery::with(['items'])
+        $packages = Delivery::with(['items', 'rider'])
             ->where('pickup_branch_id', $branchId)
-            ->whereIn('status', [
-                Delivery::STATUS_PAID,
-                Delivery::STATUS_BATCHED,
-            ])
-            ->where('service_type', '!=', Delivery::SERVICE_SEND)
-            ->orderBy('created_at') //oldest first
+            ->where('service_type', Delivery::SERVICE_RECEIVE)
+            ->where(function ($query): void {
+                $query->whereIn('status', [
+                    Delivery::STATUS_PAID,
+                    Delivery::STATUS_BATCHED,
+                ])->orWhere(function ($query): void {
+                    $query->where('status', Delivery::STATUS_ASSIGNED)
+                        ->whereNotNull('rider_id')
+                        ->whereNull('accepted_at');
+                });
+            })
+            ->orderBy('created_at') // oldest first
             ->limit(100)
             ->get();
 
-        // Attach `hours_at_branch` to each delivery before serializing.
         // Attach `hours_at_branch` to each delivery before serializing.
         //
         // Base timestamp = the delivery's `created_at`. The transition

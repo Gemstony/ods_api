@@ -13,6 +13,7 @@ use App\Services\Verification\VerificationCodeService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -112,15 +113,18 @@ class RiderDeliveryController extends Controller
 
     public function accept(Request $request, int $delivery): JsonResponse
     {
-        return $this->transition(
-            request: $request,
-            deliveryId: $delivery,
-            expectedStatus: Delivery::STATUS_ASSIGNED,
-            newStatus: Delivery::STATUS_ACCEPTED,
-            timestampField: 'accepted_at',
-            auditAction: 'delivery.accepted',
-            actionLabel: 'accepted',
-        );
+        return DB::transaction(function () use ($request, $delivery): JsonResponse {
+            return $this->transition(
+                request: $request,
+                deliveryId: $delivery,
+                expectedStatus: Delivery::STATUS_ASSIGNED,
+                newStatus: Delivery::STATUS_ACCEPTED,
+                timestampField: 'accepted_at',
+                auditAction: 'delivery.accepted',
+                actionLabel: 'accepted',
+                lockForUpdate: true,
+            );
+        });
     }
 
     public function pickup(Request $request, int $delivery): JsonResponse
@@ -162,12 +166,16 @@ class RiderDeliveryController extends Controller
         string $actionLabel,
         bool $markRiderAvailable = false,
         ?string $requiresCodeType = null,
+        bool $lockForUpdate = false,
     ): JsonResponse {
         $riderId = $request->user()->id;
 
-        $delivery = Delivery::where('id', $deliveryId)
-            ->where('rider_id', $riderId)
-            ->first();
+        $deliveryQuery = Delivery::where('id', $deliveryId)
+            ->where('rider_id', $riderId);
+        if ($lockForUpdate) {
+            $deliveryQuery->lockForUpdate();
+        }
+        $delivery = $deliveryQuery->first();
 
         if (! $delivery) {
             return $this->error('Delivery not found.', null, 404);

@@ -163,6 +163,7 @@ Route::prefix('v1')->group(function () {
             Route::get('deliveries/{delivery}', [ManagerDeliveryController::class, 'show']);
             Route::get('dashboard', [ManagerDashboardController::class, 'index']);
             Route::get('packages', [ManagerPackagesController::class, 'index']);
+            Route::post('packages/{delivery}/assign', [ManagerAssignmentController::class, 'assignPackage']);
 
             // Regional delivery dispatch operations for the manager's branch.
             Route::get('regional', [RegionalDispatcherController::class, 'index']);
@@ -175,6 +176,7 @@ Route::prefix('v1')->group(function () {
             // Orchestration
             Route::post('batching/run', [ManagerBatchingController::class, 'run']);
             Route::post('assignment/run', [ManagerAssignmentController::class, 'run']);
+            Route::get('assignment/riders', [ManagerAssignmentController::class, 'availableRiders']);
             Route::post('assignment/release-expired', [ManagerAssignmentController::class, 'releaseExpired']);
 
             // ─── Manual payments (Phase 13.7) ───────────────

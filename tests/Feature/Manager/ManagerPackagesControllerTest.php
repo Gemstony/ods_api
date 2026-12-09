@@ -19,7 +19,7 @@ class ManagerPackagesControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
+        (new RoleSeeder)->run();
         Carbon::setTestNow('2026-11-04 14:00:00');
     }
 
@@ -32,12 +32,14 @@ class ManagerPackagesControllerTest extends TestCase
     protected function manager(?Branch $branch = null): User
     {
         $branch ??= Branch::factory()->create();
+
         return User::factory()->role(Role::MANAGER)->atBranch($branch)->create();
     }
 
     protected function deliveryAt(Branch $branch, array $overrides = []): Delivery
     {
         $distributor = User::factory()->role(Role::DISTRIBUTOR)->create();
+
         return Delivery::factory()->create(array_merge([
             'distributor_id' => $distributor->id,
             'pickup_branch_id' => $branch->id,
@@ -92,15 +94,27 @@ class ManagerPackagesControllerTest extends TestCase
     }
 
     // ─── Status filter ────────────────────────────────────────
-    public function test_includes_paid_and_batched_statuses(): void
+    public function test_includes_unassigned_and_unaccepted_assigned_packages(): void
     {
         $branch = Branch::factory()->create();
         $manager = $this->manager($branch);
+        $rider = User::factory()->role(Role::RIDER)->atBranch($branch)->create([
+            'is_available' => false,
+        ]);
 
         $this->deliveryAt($branch, ['status' => Delivery::STATUS_PAID]);
         $this->deliveryAt($branch, ['status' => Delivery::STATUS_BATCHED]);
-        // Not at branch — excluded
-        $this->deliveryAt($branch, ['status' => Delivery::STATUS_ASSIGNED]);
+        $this->deliveryAt($branch, [
+            'status' => Delivery::STATUS_ASSIGNED,
+            'rider_id' => $rider->id,
+            'accepted_at' => null,
+        ]);
+        // Accepted assignments are no longer eligible for reassignment.
+        $this->deliveryAt($branch, [
+            'status' => Delivery::STATUS_ACCEPTED,
+            'rider_id' => $rider->id,
+            'accepted_at' => now(),
+        ]);
         $this->deliveryAt($branch, ['status' => Delivery::STATUS_PICKED_UP]);
         $this->deliveryAt($branch, ['status' => Delivery::STATUS_DELIVERED]);
         $this->deliveryAt($branch, ['status' => Delivery::STATUS_PENDING_PAYMENT]);
@@ -108,10 +122,10 @@ class ManagerPackagesControllerTest extends TestCase
         $response = $this->actingAs($manager, 'api')
             ->getJson('/api/v1/manager/packages');
 
-        $this->assertCount(2, $response->json('data.data'));
+        $this->assertCount(3, $response->json('data.data'));
     }
 
-    public function test_excludes_send_deliveries(): void
+    public function test_only_lists_receive_deliveries_that_can_be_assigned_to_riders(): void
     {
         $branch = Branch::factory()->create();
         $manager = $this->manager($branch);
@@ -132,10 +146,31 @@ class ManagerPackagesControllerTest extends TestCase
         $response = $this->actingAs($manager, 'api')
             ->getJson('/api/v1/manager/packages');
 
-        $this->assertCount(2, $response->json('data.data'));
+        $this->assertCount(1, $response->json('data.data'));
         foreach ($response->json('data.data') as $row) {
-            $this->assertNotSame('send', $row['service_type']);
+            $this->assertSame(Delivery::SERVICE_RECEIVE, $row['service_type']);
         }
+    }
+
+    public function test_includes_current_rider_name_for_unaccepted_assignment(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = $this->manager($branch);
+        $rider = User::factory()->role(Role::RIDER)->atBranch($branch)->create([
+            'is_available' => false,
+        ]);
+        $this->deliveryAt($branch, [
+            'status' => Delivery::STATUS_ASSIGNED,
+            'rider_id' => $rider->id,
+            'accepted_at' => null,
+        ]);
+
+        $response = $this->actingAs($manager, 'api')
+            ->getJson('/api/v1/manager/packages');
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.data.0.rider.id', $rider->id)
+            ->assertJsonPath('data.data.0.rider.name', $rider->name);
     }
 
     // ─── Aging ────────────────────────────────────────────────
@@ -217,6 +252,7 @@ class ManagerPackagesControllerTest extends TestCase
         $order = array_column($response->json('data.data'), 'tracking_id');
         $this->assertSame(['ODS-OLDEST', 'ODS-MIDDLE', 'ODS-NEWEST'], $order);
     }
+
     // ─── Items eager loaded ──────────────────────────────────
     public function test_includes_items(): void
     {
