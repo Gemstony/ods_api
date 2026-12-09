@@ -15,9 +15,10 @@ use Illuminate\Http\Request;
  * Endpoint:
  *   GET /manager/packages
  *
- * "Packages at branch" = Receive deliveries physically sitting at the branch.
- * Paid and batched packages can be assigned; assigned packages remain here
- * until the Rider accepts. Regional deliveries use the manager dispatch flow.
+ * "Packages at branch" = Receive deliveries and Send deliveries picked up
+ * from this branch. Paid and batched packages can be assigned; assigned
+ * packages remain here until the Rider accepts. Regional deliveries use
+ * the manager dispatch flow.
  *
  * Accepted and later statuses are excluded because the Rider has accepted
  * the offer or picked up the package.
@@ -46,7 +47,10 @@ class ManagerPackagesController extends Controller
 
         $packages = Delivery::with(['items', 'rider'])
             ->where('pickup_branch_id', $branchId)
-            ->where('service_type', Delivery::SERVICE_RECEIVE)
+            ->whereIn('service_type', [
+                Delivery::SERVICE_RECEIVE,
+                Delivery::SERVICE_SEND,
+            ])
             ->where(function ($query): void {
                 $query->whereIn('status', [
                     Delivery::STATUS_PAID,

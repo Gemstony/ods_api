@@ -125,7 +125,7 @@ class ManagerPackagesControllerTest extends TestCase
         $this->assertCount(3, $response->json('data.data'));
     }
 
-    public function test_only_lists_receive_deliveries_that_can_be_assigned_to_riders(): void
+    public function test_lists_receive_and_branch_pickup_send_but_not_regional_or_personal_send(): void
     {
         $branch = Branch::factory()->create();
         $manager = $this->manager($branch);
@@ -142,14 +142,20 @@ class ManagerPackagesControllerTest extends TestCase
             'status' => Delivery::STATUS_PAID,
             'service_type' => Delivery::SERVICE_SEND,
         ]);
+        $this->deliveryAt($branch, [
+            'status' => Delivery::STATUS_PAID,
+            'service_type' => Delivery::SERVICE_SEND,
+            'pickup_branch_id' => null,
+        ]);
 
         $response = $this->actingAs($manager, 'api')
             ->getJson('/api/v1/manager/packages');
 
-        $this->assertCount(1, $response->json('data.data'));
-        foreach ($response->json('data.data') as $row) {
-            $this->assertSame(Delivery::SERVICE_RECEIVE, $row['service_type']);
-        }
+        $this->assertCount(2, $response->json('data.data'));
+        $this->assertEqualsCanonicalizing(
+            [Delivery::SERVICE_RECEIVE, Delivery::SERVICE_SEND],
+            array_column($response->json('data.data'), 'service_type'),
+        );
     }
 
     public function test_includes_current_rider_name_for_unaccepted_assignment(): void

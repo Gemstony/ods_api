@@ -247,8 +247,8 @@ class AssignmentService
     }
 
     /**
-     * Assign one Receive package to a manager-selected rider. Existing offers
-     * may only be changed while the assigned rider has not accepted them.
+     * Assign one branch-based Receive or Send package to a manager-selected
+     * rider. Existing offers may only be changed before rider acceptance.
      */
     public function assignPackageToRider(
         int $deliveryId,
@@ -259,7 +259,10 @@ class AssignmentService
             $deliveryScope = Delivery::query()
                 ->whereKey($deliveryId)
                 ->where('pickup_branch_id', $branchId)
-                ->where('service_type', Delivery::SERVICE_RECEIVE);
+                ->whereIn('service_type', [
+                    Delivery::SERVICE_RECEIVE,
+                    Delivery::SERVICE_SEND,
+                ]);
             $deliveryScope->firstOrFail();
 
             $rider = User::query()
@@ -280,7 +283,10 @@ class AssignmentService
             $delivery = Delivery::query()
                 ->whereKey($deliveryId)
                 ->where('pickup_branch_id', $branchId)
-                ->where('service_type', Delivery::SERVICE_RECEIVE)
+                ->whereIn('service_type', [
+                    Delivery::SERVICE_RECEIVE,
+                    Delivery::SERVICE_SEND,
+                ])
                 ->lockForUpdate()
                 ->firstOrFail();
 

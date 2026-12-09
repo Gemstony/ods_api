@@ -211,6 +211,29 @@ class ManagerAssignmentControllerTest extends TestCase
         $this->assertFalse($rider->fresh()->is_available);
     }
 
+    public function test_manager_can_assign_send_delivery_picked_up_from_own_branch(): void
+    {
+        $branch = $this->branch();
+        $manager = $this->manager($branch);
+        $rider = $this->rider($branch);
+        $delivery = Delivery::factory()->create([
+            'pickup_branch_id' => $branch->id,
+            'service_type' => Delivery::SERVICE_SEND,
+            'status' => Delivery::STATUS_PAID,
+            'rider_id' => null,
+        ]);
+
+        $response = $this->actingAs($manager, 'api')
+            ->postJson("/api/v1/manager/packages/{$delivery->id}/assign", [
+                'rider_id' => $rider->id,
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.service_type', Delivery::SERVICE_SEND)
+            ->assertJsonPath('data.status', Delivery::STATUS_ASSIGNED)
+            ->assertJsonPath('data.rider_id', $rider->id);
+    }
+
     public function test_manager_assigned_package_appears_in_riders_task_list(): void
     {
         $branch = $this->branch();
