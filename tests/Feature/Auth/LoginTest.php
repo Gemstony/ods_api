@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\AuditLog;
 use App\Models\Role;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -153,6 +154,55 @@ class LoginTest extends TestCase
         ])
             ->assertStatus(403)
             ->assertJsonFragment(['message' => 'Your account has been deactivated.']);
+    }
+
+    public function test_login_rejects_non_owner_during_maintenance(): void
+    {
+        $this->makeUser(Role::MANAGER, ['email' => 'manager@ods.test']);
+        Setting::set('app.maintenance_mode', true, 'app', null, null, true);
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'manager@ods.test',
+            'password' => 'secret-pass',
+        ])
+            ->assertStatus(503)
+            ->assertJsonPath(
+                'message',
+                'ODS is undergoing maintenance. Only the owner can sign in until service is restored.',
+            );
+
+        $this->assertDatabaseCount('refresh_tokens', 0);
+    }
+
+    public function test_login_rejects_non_owner_below_minimum_version(): void
+    {
+        $this->makeUser(Role::MANAGER, ['email' => 'manager@ods.test']);
+        Setting::set('app.min_supported_version', '0.2.0', 'app', null, null, true);
+
+        $this->withHeader('X-App-Version', '0.1.0')
+            ->postJson('/api/v1/auth/login', [
+                'email' => 'manager@ods.test',
+                'password' => 'secret-pass',
+            ])
+            ->assertStatus(426)
+            ->assertJsonPath('message', 'Please update ODS to continue using the app.');
+
+        $this->assertDatabaseCount('refresh_tokens', 0);
+    }
+
+    public function test_owner_can_login_during_maintenance_with_an_old_app_version(): void
+    {
+        $this->makeUser(Role::OWNER, ['email' => 'owner@ods.test']);
+        Setting::set('app.maintenance_mode', true, 'app', null, null, true);
+        Setting::set('app.min_supported_version', '9.9.9', 'app', null, null, true);
+
+        $this->withHeader('X-App-Version', '0.0.1')
+            ->postJson('/api/v1/auth/login', [
+                'email' => 'owner@ods.test',
+                'password' => 'secret-pass',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.user.role', Role::OWNER);
     }
 
     public function test_login_is_rate_limited_after_five_attempts(): void

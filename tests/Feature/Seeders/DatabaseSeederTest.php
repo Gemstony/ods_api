@@ -33,12 +33,12 @@ class DatabaseSeederTest extends TestCase
     {
         parent::setUp();
 
-        (new RoleSeeder())->run();
-        (new PermissionSeeder())->run();
-        (new RolePermissionSeeder())->run();
-        (new OwnerSeeder())->run();
-        (new PricingConfigSeeder())->run();
-        (new SettingsSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PermissionSeeder)->run();
+        (new RolePermissionSeeder)->run();
+        (new OwnerSeeder)->run();
+        (new PricingConfigSeeder)->run();
+        (new SettingsSeeder)->run();
     }
 
     // ─── Roles ─────────────────────────────────────────────────
@@ -152,6 +152,10 @@ class DatabaseSeederTest extends TestCase
         $this->assertSame(true, Setting::get('security.verification_required_delivery'));
         $this->assertSame(['clickpesa'], Setting::get('payments.enabled_methods'));
         $this->assertSame('0.1.0', Setting::get('app.min_supported_version'));
+        $this->assertSame(
+            'https://play.google.com/store/apps/details?id=com.ods.ods_app',
+            Setting::get('app.play_store_url'),
+        );
         $this->assertSame(false, Setting::get('app.maintenance_mode'));
     }
 
@@ -160,6 +164,7 @@ class DatabaseSeederTest extends TestCase
         $publicKeys = Setting::where('is_public', true)->pluck('key')->all();
 
         $this->assertContains('app.min_supported_version', $publicKeys);
+        $this->assertContains('app.play_store_url', $publicKeys);
         $this->assertContains('app.maintenance_mode', $publicKeys);
         $this->assertContains('app.app_name', $publicKeys);
         $this->assertNotContains('batching.window_minutes', $publicKeys);
@@ -178,12 +183,12 @@ class DatabaseSeederTest extends TestCase
         ];
 
         // Re-run every seeder.
-        (new RoleSeeder())->run();
-        (new PermissionSeeder())->run();
-        (new RolePermissionSeeder())->run();
-        (new OwnerSeeder())->run();
-        (new PricingConfigSeeder())->run();
-        (new SettingsSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PermissionSeeder)->run();
+        (new RolePermissionSeeder)->run();
+        (new OwnerSeeder)->run();
+        (new PricingConfigSeeder)->run();
+        (new SettingsSeeder)->run();
 
         $this->assertSame($firstCounts['roles'], Role::count());
         $this->assertSame($firstCounts['permissions'], Permission::count());

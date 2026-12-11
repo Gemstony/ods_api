@@ -13,7 +13,7 @@ class PublicSettingsControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new SettingsSeeder())->run();
+        (new SettingsSeeder)->run();
     }
 
     public function test_public_settings_are_readable_without_auth(): void
@@ -27,6 +27,7 @@ class PublicSettingsControllerTest extends TestCase
         $keys = array_column($response->json('data'), 'key');
         $this->assertContains('app.min_supported_version', $keys);
         $this->assertContains('app.maintenance_mode', $keys);
+        $this->assertContains('app.play_store_url', $keys);
         $this->assertContains('app.app_name', $keys);
     }
 
@@ -51,6 +52,10 @@ class PublicSettingsControllerTest extends TestCase
 
         $this->assertSame('0.1.0', $byKey['app.min_supported_version']);
         $this->assertFalse($byKey['app.maintenance_mode']);
+        $this->assertSame(
+            'https://play.google.com/store/apps/details?id=com.ods.ods_app',
+            $byKey['app.play_store_url'],
+        );
         $this->assertSame('ODS', $byKey['app.app_name']);
     }
 }

@@ -17,6 +17,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\Auth\PasswordResetService;
 use App\Services\Auth\RefreshTokenService;
+use App\Services\Settings\AppAvailabilityService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,6 +43,7 @@ class AuthController extends Controller
     public function __construct(
         private readonly RefreshTokenService $refreshTokens,
         private readonly PasswordResetService $passwordResets,
+        private readonly AppAvailabilityService $appAvailability,
     ) {}
 
     // ─────────────────────────────────────────────────────────
@@ -73,6 +75,14 @@ class AuthController extends Controller
             };
 
             return $this->error($message, null, 403);
+        }
+
+        $denial = $this->appAvailability->accessDenial(
+            $user,
+            $request->header(AppAvailabilityService::APP_VERSION_HEADER),
+        );
+        if ($denial !== null) {
+            return $this->error($denial['message'], null, $denial['status']);
         }
 
         // ─── Issue tokens ─────────────────────────────────────────
@@ -127,6 +137,14 @@ class AuthController extends Controller
                 null,
                 403,
             );
+        }
+
+        $denial = $this->appAvailability->accessDenial(
+            $user,
+            $request->header(AppAvailabilityService::APP_VERSION_HEADER),
+        );
+        if ($denial !== null) {
+            return $this->error($denial['message'], null, $denial['status']);
         }
 
         // Rotation: revoke old, issue new — atomically enough that a replay

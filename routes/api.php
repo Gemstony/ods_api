@@ -66,9 +66,9 @@ Route::prefix('v1')->group(function () {
         Route::middleware('auth:api')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
             Route::post('/logout-all', [AuthController::class, 'logoutAll']);
-            Route::get('/me', [AuthController::class, 'me']);
-            Route::put('/profile', [AuthController::class, 'updateProfile']);
-            Route::put('/password', [AuthController::class, 'changePassword']);
+            Route::get('/me', [AuthController::class, 'me'])->middleware('app.access');
+            Route::put('/profile', [AuthController::class, 'updateProfile'])->middleware('app.access');
+            Route::put('/password', [AuthController::class, 'changePassword'])->middleware('app.access');
         });
     });
 
@@ -78,6 +78,7 @@ Route::prefix('v1')->group(function () {
     // ─── Notifications (Phase 13.1) ──────────────────────────
     Route::middleware([
         'auth:api',
+        'app.access',
         'role:owner,manager,distributor,rider,receiver',
     ])->group(function () {
         Route::get('/notifications', [NotificationController::class, 'index']);
@@ -87,7 +88,7 @@ Route::prefix('v1')->group(function () {
     });
 
     // ─── Owner (Phase 5 + 11.4 + 13.4 + 13.7) ────────────────
-    Route::middleware(['auth:api', 'role:owner'])
+    Route::middleware(['auth:api', 'app.access', 'role:owner'])
         ->prefix('owner')
         ->group(function () {
             // Core
@@ -147,7 +148,7 @@ Route::prefix('v1')->group(function () {
         });
 
     // ─── Manager (Phase 6 + 13.4 + 13.7) ─────────────────────
-    Route::middleware(['auth:api', 'role:manager'])
+    Route::middleware(['auth:api', 'app.access', 'role:manager'])
         ->prefix('manager')
         ->group(function () {
             Route::get('branch', [ManagerBranchController::class, 'show']);
@@ -204,7 +205,7 @@ Route::prefix('v1')->group(function () {
         });
 
     // ─── Distributor (Phase 7 + 11.2 + 12.3 + 13.4 + 13.7) ───
-    Route::middleware(['auth:api', 'role:distributor'])
+    Route::middleware(['auth:api', 'app.access', 'role:distributor'])
         ->prefix('distributor')
         ->group(function () {
             Route::post('deliveries/price-preview', [DistributorDeliveryController::class, 'pricePreview']);
@@ -236,11 +237,11 @@ Route::prefix('v1')->group(function () {
             Route::get('disputes/{dispute}', [DistributorDisputeController::class, 'show']);
         });
 
-    Route::middleware(['auth:api', 'role:distributor'])
+    Route::middleware(['auth:api', 'app.access', 'role:distributor'])
         ->get('/rewards/me', [DistributorRewardsController::class, 'show']);
 
     // ─── Rider (Phase 8 + 13.4) ──────────────────────────────
-    Route::middleware(['auth:api', 'role:rider'])
+    Route::middleware(['auth:api', 'app.access', 'role:rider'])
         ->prefix('rider')
         ->group(function () {
             Route::get('dashboard', [RiderDashboardController::class, 'index']);
@@ -260,7 +261,7 @@ Route::prefix('v1')->group(function () {
         });
 
     // ─── Receiver (Phase 9) ──────────────────────────────────
-    Route::middleware(['auth:api', 'role:receiver'])
+    Route::middleware(['auth:api', 'app.access', 'role:receiver'])
         ->prefix('receiver')
         ->group(function () {
             Route::get('packages', [ReceiverPackageController::class, 'index']);

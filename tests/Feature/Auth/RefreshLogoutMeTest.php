@@ -5,6 +5,7 @@ namespace Tests\Feature\Auth;
 use App\Models\AuditLog;
 use App\Models\RefreshToken;
 use App\Models\Role;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\Auth\RefreshTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -129,6 +130,108 @@ class RefreshLogoutMeTest extends TestCase
         $this->assertNotNull(
             RefreshToken::where('user_id', $user->id)->firstOrFail()->revoked_at,
         );
+    }
+
+    public function test_non_owner_refresh_is_blocked_during_maintenance_without_revoking_token(): void
+    {
+        $user = $this->makeActiveUser(Role::MANAGER);
+        [, $refreshToken] = app(RefreshTokenService::class)->issue(
+            $user,
+            Request::create('/api/v1/auth/refresh', 'POST'),
+        );
+        Setting::set('app.maintenance_mode', true, 'app', null, null, true);
+
+        $this->postJson('/api/v1/auth/refresh', ['refresh_token' => $refreshToken])
+            ->assertStatus(503)
+            ->assertJsonPath(
+                'message',
+                'ODS is undergoing maintenance. Only the owner can sign in until service is restored.',
+            );
+
+        $this->assertNull(
+            RefreshToken::where('user_id', $user->id)->firstOrFail()->revoked_at,
+        );
+    }
+
+    public function test_non_owner_refresh_requires_minimum_version_without_revoking_token(): void
+    {
+        $user = $this->makeActiveUser(Role::MANAGER);
+        [, $refreshToken] = app(RefreshTokenService::class)->issue(
+            $user,
+            Request::create('/api/v1/auth/refresh', 'POST'),
+        );
+        Setting::set('app.min_supported_version', '0.2.0', 'app', null, null, true);
+
+        $this->withHeader('X-App-Version', '0.1.0')
+            ->postJson('/api/v1/auth/refresh', ['refresh_token' => $refreshToken])
+            ->assertStatus(426)
+            ->assertJsonPath('message', 'Please update ODS to continue using the app.');
+
+        $this->assertNull(
+            RefreshToken::where('user_id', $user->id)->firstOrFail()->revoked_at,
+        );
+    }
+
+    public function test_owner_refresh_bypasses_maintenance_and_minimum_version(): void
+    {
+        $user = $this->makeActiveUser(Role::OWNER);
+        [, $refreshToken] = app(RefreshTokenService::class)->issue(
+            $user,
+            Request::create('/api/v1/auth/refresh', 'POST'),
+        );
+        Setting::set('app.maintenance_mode', true, 'app', null, null, true);
+        Setting::set('app.min_supported_version', '9.9.9', 'app', null, null, true);
+
+        $this->withHeader('X-App-Version', '0.0.1')
+            ->postJson('/api/v1/auth/refresh', ['refresh_token' => $refreshToken])
+            ->assertOk()
+            ->assertJsonPath('data.user.role', Role::OWNER);
+    }
+
+    public function test_authenticated_non_owner_is_blocked_during_maintenance(): void
+    {
+        $user = $this->makeActiveUser(Role::MANAGER);
+        [$accessToken] = $this->loginAndGetTokens($user);
+        Setting::set('app.maintenance_mode', true, 'app', null, null, true);
+
+        $this->withHeader('Authorization', "Bearer {$accessToken}")
+            ->getJson('/api/v1/auth/me')
+            ->assertStatus(503)
+            ->assertJsonPath(
+                'message',
+                'ODS is undergoing maintenance. Only the owner can sign in until service is restored.',
+            );
+    }
+
+    public function test_authenticated_non_owner_must_meet_minimum_version(): void
+    {
+        $user = $this->makeActiveUser(Role::MANAGER);
+        [$accessToken] = $this->loginAndGetTokens($user);
+        Setting::set('app.min_supported_version', '0.2.0', 'app', null, null, true);
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$accessToken}",
+            'X-App-Version' => '0.1.0',
+        ])
+            ->getJson('/api/v1/auth/me')
+            ->assertStatus(426)
+            ->assertJsonPath('message', 'Please update ODS to continue using the app.');
+    }
+
+    public function test_authenticated_owner_bypasses_maintenance_and_minimum_version(): void
+    {
+        $user = $this->makeActiveUser(Role::OWNER);
+        [$accessToken] = $this->loginAndGetTokens($user);
+        Setting::set('app.maintenance_mode', true, 'app', null, null, true);
+        Setting::set('app.min_supported_version', '9.9.9', 'app', null, null, true);
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$accessToken}",
+            'X-App-Version' => '0.0.1',
+        ])
+            ->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.role', Role::OWNER);
     }
 
     // ─── Logout (this device) ─────────────────────────────────

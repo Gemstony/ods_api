@@ -6,6 +6,7 @@ use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
+use Database\Seeders\SettingsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,9 +17,9 @@ class SettingsControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
+        (new RoleSeeder)->run();
         // Seed defaults so tests have something to update.
-        (new \Database\Seeders\SettingsSeeder())->run();
+        (new SettingsSeeder)->run();
     }
 
     protected function owner(): User
@@ -216,6 +217,39 @@ class SettingsControllerTest extends TestCase
         $setting = Setting::where('key', 'app.app_name')->first();
         // is_public was true from seeding, stays true.
         $this->assertTrue($setting->is_public);
+    }
+
+    public function test_owner_can_set_update_requirements_and_play_store_link(): void
+    {
+        $owner = $this->owner();
+        $minimumVersion = '0.2.0';
+        $playStoreUrl =
+            'https://play.google.com/store/apps/details?id=com.ods.ods_app';
+
+        $response = $this->actingAs($owner, 'api')
+            ->putJson('/api/v1/owner/settings', [
+                'settings' => [
+                    ['key' => 'app.min_supported_version', 'value' => $minimumVersion],
+                    ['key' => 'app.play_store_url', 'value' => $playStoreUrl],
+                    ['key' => 'app.maintenance_mode', 'value' => true],
+                ],
+            ]);
+
+        $response->assertOk();
+        $this->assertSame($minimumVersion, Setting::get('app.min_supported_version'));
+        $this->assertSame($playStoreUrl, Setting::get('app.play_store_url'));
+        $this->assertSame(true, Setting::get('app.maintenance_mode'));
+    }
+
+    public function test_owner_cannot_set_a_non_play_store_update_link(): void
+    {
+        $owner = $this->owner();
+
+        $this->actingAs($owner, 'api')
+            ->putJson('/api/v1/owner/settings/app.play_store_url', [
+                'value' => 'https://example.com/update',
+            ])
+            ->assertStatus(422);
     }
 
     // ─── bulk update ──────────────────────────────────────────

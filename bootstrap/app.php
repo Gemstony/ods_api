@@ -1,8 +1,12 @@
 <?php
 
-use Illuminate\Console\Scheduling\Schedule;
+use App\Http\Middleware\EnsureAppAccess;
+use App\Http\Middleware\EnsureBranchScope;
+use App\Http\Middleware\EnsureRole;
+use App\Http\Middleware\ForceJsonResponse;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -21,12 +25,13 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->api(prepend: [
-            \App\Http\Middleware\ForceJsonResponse::class,
+            ForceJsonResponse::class,
         ]);
 
         $middleware->alias([
-            'role'         => \App\Http\Middleware\EnsureRole::class,
-            'branch.scope' => \App\Http\Middleware\EnsureBranchScope::class,
+            'role' => EnsureRole::class,
+            'branch.scope' => EnsureBranchScope::class,
+            'app.access' => EnsureAppAccess::class,
         ]);
     })
     ->withSchedule(function (Schedule $schedule) {
@@ -62,7 +67,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => 'Unauthenticated.',
-                    'errors'  => null,
+                    'errors' => null,
                 ], 401);
             }
         });
@@ -72,7 +77,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => $e->getMessage() ?: 'Forbidden.',
-                    'errors'  => null,
+                    'errors' => null,
                 ], 403);
             }
         });
@@ -82,7 +87,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => 'Validation failed.',
-                    'errors'  => $e->errors(),
+                    'errors' => $e->errors(),
                 ], 422);
             }
         });
@@ -92,7 +97,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => 'Resource not found.',
-                    'errors'  => null,
+                    'errors' => null,
                 ], 404);
             }
         });
@@ -102,7 +107,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => 'Endpoint not found.',
-                    'errors'  => null,
+                    'errors' => null,
                 ], 404);
             }
         });
@@ -112,7 +117,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => $e->getMessage() ?: 'HTTP error.',
-                    'errors'  => null,
+                    'errors' => null,
                 ], $e->getStatusCode());
             }
         });
@@ -122,7 +127,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => 'An unexpected error occurred.',
-                    'errors'  => null,
+                    'errors' => null,
                 ], 500);
             }
         });

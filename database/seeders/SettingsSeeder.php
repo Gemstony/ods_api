@@ -54,6 +54,7 @@ class SettingsSeeder extends Seeder
 
             // ─── App ──────────────────────────────────────────────
             ['app.min_supported_version',               '0.1.0', 'app',         'Minimum client version allowed to operate', true],
+            ['app.play_store_url',                      'https://play.google.com/store/apps/details?id=com.ods.ods_app', 'app', 'Play Store page for required app updates', true],
             ['app.maintenance_mode',                    false,   'app',         'If true, clients see a maintenance screen', true],
             ['app.app_name',                            'ODS',   'app',         'Application display name', true],
         ];

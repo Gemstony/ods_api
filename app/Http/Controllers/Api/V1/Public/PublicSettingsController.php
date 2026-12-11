@@ -16,6 +16,7 @@ use Illuminate\Http\JsonResponse;
  * Returns only settings with `is_public = true`. Used by the Flutter app
  * BEFORE login for:
  *   - `app.min_supported_version` — block outdated clients
+ *   - `app.play_store_url`        — open the required app update
  *   - `app.maintenance_mode`       — show a maintenance screen
  *   - `app.app_name`               — brand display
  *
