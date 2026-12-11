@@ -47,7 +47,12 @@ class RegionalDispatcherController extends Controller
         $query = Delivery::query()
             ->where('pickup_branch_id', $request->user()->branch_id)
             ->where('service_type', Delivery::SERVICE_REGIONAL)
-            ->with(['items', 'dispatcherTicket'])
+            ->with([
+                'items',
+                'distributor:id,name,phone',
+                'pickupBranch:id,name,address',
+                'dispatcherTicket.dispatcher:id,name',
+            ])
             ->orderByDesc('created_at');
 
         $defaultStatuses = [
@@ -146,7 +151,7 @@ class RegionalDispatcherController extends Controller
             ],
         );
 
-        $model->load(['items', 'dispatcherTicket']);
+        $model->load(['items', 'dispatcherTicket.dispatcher:id,name']);
 
         return $this->success(new DeliveryResource($model), 'Dispatcher assigned.');
     }
@@ -243,7 +248,7 @@ class RegionalDispatcherController extends Controller
             );
         }
 
-        $model->load(['items', 'dispatcherTicket']);
+        $model->load(['items', 'dispatcherTicket.dispatcher:id,name']);
 
         return $this->success(new DeliveryResource($model), 'Regional delivery dispatched.');
     }
@@ -307,7 +312,7 @@ class RegionalDispatcherController extends Controller
             ]);
         }
 
-        $model->load(['items', 'dispatcherTicket']);
+        $model->load(['items', 'dispatcherTicket.dispatcher:id,name']);
 
         return $this->success(new DeliveryResource($model), 'Arrival confirmed.');
     }
@@ -375,7 +380,12 @@ class RegionalDispatcherController extends Controller
             );
         }
 
-        $model = Delivery::with(['items', 'dispatcherTicket.dispatcher:id,name'])
+        $model = Delivery::with([
+            'items',
+            'distributor:id,name,phone',
+            'pickupBranch:id,name,address',
+            'dispatcherTicket.dispatcher:id,name',
+        ])
             ->where('pickup_branch_id', $user->branch_id)
             ->where('service_type', Delivery::SERVICE_REGIONAL)
             ->where('id', $id)

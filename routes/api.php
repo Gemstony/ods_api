@@ -167,6 +167,10 @@ Route::prefix('v1')->group(function () {
 
             // Deliveries + Packages
             Route::get('deliveries', [ManagerDeliveryController::class, 'index']);
+            Route::get(
+                'deliveries/{delivery}/verification-code',
+                [ManagerDeliveryController::class, 'verificationCode'],
+            )->middleware('throttle:10,1');
             Route::get('deliveries/{delivery}', [ManagerDeliveryController::class, 'show']);
             Route::get('dashboard', [ManagerDashboardController::class, 'index']);
             Route::get('packages', [ManagerPackagesController::class, 'index']);
@@ -217,6 +221,10 @@ Route::prefix('v1')->group(function () {
             Route::post('payments/{payment}/refresh', [DistributorPaymentController::class, 'refresh']);
 
             // Verification
+            Route::get(
+                'deliveries/{delivery}/verification',
+                [DistributorVerificationController::class, 'show'],
+            )->middleware('throttle:10,1');
             Route::post(
                 'deliveries/{delivery}/verification/issue',
                 [DistributorVerificationController::class, 'issue'],

@@ -51,7 +51,14 @@ class DeliveryController extends Controller
     {
         $distributorId = $request->user()->id;
 
-        $query = Delivery::with(['items', 'pendingManualPayment'])
+        $query = Delivery::with([
+            'items',
+            'distributor:id,name,phone',
+            'pickupBranch:id,name,address',
+            'rider:id,name',
+            'dispatcherTicket.dispatcher:id,name',
+            'pendingManualPayment',
+        ])
             ->where('distributor_id', $distributorId)
             ->orderByDesc('created_at');
 
@@ -121,7 +128,14 @@ class DeliveryController extends Controller
     // ─── show ─────────────────────────────────────────────────
     public function show(Request $request, int $delivery): JsonResponse
     {
-        $model = Delivery::with(['items', 'pendingManualPayment'])
+        $model = Delivery::with([
+            'items',
+            'distributor:id,name,phone',
+            'pickupBranch:id,name,address',
+            'rider:id,name',
+            'dispatcherTicket.dispatcher:id,name',
+            'pendingManualPayment',
+        ])
             ->where('distributor_id', $request->user()->id)
             ->where('id', $delivery)
             ->first();

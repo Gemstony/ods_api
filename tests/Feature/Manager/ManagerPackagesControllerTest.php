@@ -71,11 +71,14 @@ class ManagerPackagesControllerTest extends TestCase
     // ─── Scoping ──────────────────────────────────────────────
     public function test_returns_only_own_branch_packages(): void
     {
-        $own = Branch::factory()->create();
+        $own = Branch::factory()->create([
+            'name' => 'Kariakoo Branch',
+            'address' => 'Market Street',
+        ]);
         $other = Branch::factory()->create();
         $manager = $this->manager($own);
 
-        $this->deliveryAt($own, [
+        $ownDelivery = $this->deliveryAt($own, [
             'status' => Delivery::STATUS_PAID,
             'tracking_id' => 'ODS-OWN-1',
         ]);
@@ -91,6 +94,20 @@ class ManagerPackagesControllerTest extends TestCase
         $ids = array_column($response->json('data.data'), 'tracking_id');
         $this->assertContains('ODS-OWN-1', $ids);
         $this->assertNotContains('ODS-OTHER-1', $ids);
+        $response
+            ->assertJsonPath(
+                'data.data.0.distributor.id',
+                $ownDelivery->distributor_id,
+            )
+            ->assertJsonPath(
+                'data.data.0.distributor.name',
+                $ownDelivery->distributor->name,
+            )
+            ->assertJsonPath('data.data.0.pickup_branch.name', 'Kariakoo Branch')
+            ->assertJsonPath(
+                'data.data.0.pickup_branch.address',
+                'Market Street',
+            );
     }
 
     // ─── Status filter ────────────────────────────────────────

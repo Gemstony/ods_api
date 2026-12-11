@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,14 +10,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * A DISTRIBUTOR_CODE or RECIPIENT_CODE for one delivery.
  *
- * Raw codes are never stored — only SHA-256 hashes. Use the static
- * [issueFor] helper to create a code and get the raw value back once.
+ * Verification uses a SHA-256 hash; a separate Laravel-encrypted value lets
+ * the owning distributor recover an unexpired code after refreshing details.
  */
 class VerificationCode extends Model
 {
     use HasFactory;
 
     public const TYPE_DISTRIBUTOR = 'distributor';
+
     public const TYPE_RECIPIENT = 'recipient';
 
     protected $fillable = [
@@ -31,9 +33,15 @@ class VerificationCode extends Model
         'attempt_count',
     ];
 
+    protected $hidden = [
+        'code_hash',
+        'code_encrypted',
+    ];
+
     protected function casts(): array
     {
         return [
+            'code_encrypted' => 'encrypted',
             'issued_at' => 'datetime',
             'verified_at' => 'datetime',
             'expires_at' => 'datetime',
@@ -69,12 +77,23 @@ class VerificationCode extends Model
 
     public function isUsable(): bool
     {
-        return !$this->isVerified() && !$this->isExpired();
+        return ! $this->isVerified() && ! $this->isExpired();
     }
 
     public function hashMatches(string $rawCode): bool
     {
         return hash_equals($this->code_hash, hash('sha256', $rawCode));
+    }
+
+    public function recoverRawCode(): ?string
+    {
+        try {
+            $rawCode = $this->code_encrypted;
+        } catch (DecryptException) {
+            return null;
+        }
+
+        return is_string($rawCode) && $rawCode !== '' ? $rawCode : null;
     }
 
     // ─── Issue helper ─────────────────────────────────────────
@@ -95,7 +114,7 @@ class VerificationCode extends Model
     ): array {
         $rawCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
-        $model = static::create([
+        $model = new static([
             'delivery_id' => $delivery->id,
             'code_type' => $codeType,
             'code_hash' => hash('sha256', $rawCode),
@@ -103,6 +122,8 @@ class VerificationCode extends Model
             'issued_at' => now(),
             'expires_at' => $ttlHours !== null ? now()->addHours($ttlHours) : null,
         ]);
+        $model->code_encrypted = $rawCode;
+        $model->save();
 
         return [$model, $rawCode];
     }

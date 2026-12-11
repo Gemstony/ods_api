@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\VerificationCode;
+use App\Services\Verification\VerificationCodeService;
 use Database\Seeders\PricingConfigSeeder;
 use Database\Seeders\RoleSeeder;
 use Database\Seeders\SettingsSeeder;
@@ -21,9 +22,9 @@ class DeliveryVerificationWiringTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
-        (new SettingsSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
+        (new SettingsSeeder)->run();
     }
 
     // ─── Fixtures ────────────────────────────────────────────
@@ -66,7 +67,7 @@ class DeliveryVerificationWiringTest extends TestCase
 
     protected function issueCode(Delivery $delivery, string $type, User $issuer): string
     {
-        [, $rawCode] = app(\App\Services\Verification\VerificationCodeService::class)
+        [, $rawCode] = app(VerificationCodeService::class)
             ->issueForDelivery($delivery, $type, $issuer);
 
         return $rawCode;
@@ -76,7 +77,7 @@ class DeliveryVerificationWiringTest extends TestCase
     // Distributor verification/issue endpoint
     // ═════════════════════════════════════════════════════════
 
-    public function test_issue_returns_both_raw_codes_once(): void
+    public function test_issue_returns_codes_and_stores_them_encrypted(): void
     {
         $distributor = $this->distributor();
         $delivery = $this->receiveDelivery(
@@ -105,8 +106,152 @@ class DeliveryVerificationWiringTest extends TestCase
         $this->assertMatchesRegularExpression('/^\d{6}$/', $distCode);
         $this->assertMatchesRegularExpression('/^\d{6}$/', $recipCode);
 
-        // Two codes issued in DB.
+        $storedDistributorCode = VerificationCode::where('delivery_id', $delivery->id)
+            ->where('code_type', VerificationCode::TYPE_DISTRIBUTOR)
+            ->firstOrFail();
+        $this->assertSame($distCode, $storedDistributorCode->recoverRawCode());
+        $this->assertNotSame(
+            $distCode,
+            $storedDistributorCode->getRawOriginal('code_encrypted'),
+        );
+
         $this->assertSame(2, VerificationCode::where('delivery_id', $delivery->id)->count());
+    }
+
+    public function test_show_returns_saved_codes_after_refresh_without_issuing_replacements(): void
+    {
+        $distributor = $this->distributor();
+        $delivery = $this->receiveDelivery(
+            $distributor, $this->branch(), Delivery::STATUS_PAID,
+        );
+
+        $issued = $this->actingAs($distributor, 'api')
+            ->postJson("/api/v1/distributor/deliveries/{$delivery->id}/verification/issue")
+            ->assertOk();
+        $expectedCodes = $issued->json('data.codes');
+        $issuedIds = VerificationCode::where('delivery_id', $delivery->id)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        $response = $this->getJson(
+            "/api/v1/distributor/deliveries/{$delivery->id}/verification",
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_codes', true)
+            ->assertJsonPath('data.requires_replacement', false)
+            ->assertJsonPath('data.codes', $expectedCodes);
+        $this->assertSame(
+            $issuedIds,
+            VerificationCode::where('delivery_id', $delivery->id)
+                ->orderBy('id')
+                ->pluck('id')
+                ->all(),
+        );
+    }
+
+    public function test_show_reports_no_codes_without_creating_records(): void
+    {
+        $distributor = $this->distributor();
+        $delivery = $this->receiveDelivery(
+            $distributor, $this->branch(), Delivery::STATUS_PAID,
+        );
+
+        $response = $this->actingAs($distributor, 'api')->getJson(
+            "/api/v1/distributor/deliveries/{$delivery->id}/verification",
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_codes', false)
+            ->assertJsonPath('data.requires_replacement', false);
+        $this->assertNull($response->json('data.codes'));
+        $this->assertDatabaseCount('verification_codes', 0);
+    }
+
+    public function test_show_reports_legacy_hash_only_codes_need_replacement(): void
+    {
+        $distributor = $this->distributor();
+        $delivery = $this->receiveDelivery(
+            $distributor, $this->branch(), Delivery::STATUS_PAID,
+        );
+        $this->issueCode($delivery, VerificationCode::TYPE_DISTRIBUTOR, $distributor);
+        $this->issueCode($delivery, VerificationCode::TYPE_RECIPIENT, $distributor);
+        VerificationCode::where('delivery_id', $delivery->id)
+            ->update(['code_encrypted' => null]);
+
+        $response = $this->actingAs($distributor, 'api')->getJson(
+            "/api/v1/distributor/deliveries/{$delivery->id}/verification",
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_codes', false)
+            ->assertJsonPath('data.requires_replacement', true);
+        $this->assertNull($response->json('data.codes'));
+    }
+
+    public function test_show_hides_expired_codes_without_changing_the_records(): void
+    {
+        $distributor = $this->distributor();
+        $delivery = $this->receiveDelivery(
+            $distributor, $this->branch(), Delivery::STATUS_PAID,
+        );
+
+        $this->actingAs($distributor, 'api')
+            ->postJson("/api/v1/distributor/deliveries/{$delivery->id}/verification/issue")
+            ->assertOk();
+        $this->travel(73)->hours();
+
+        $response = $this->getJson(
+            "/api/v1/distributor/deliveries/{$delivery->id}/verification",
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_codes', false)
+            ->assertJsonPath('data.requires_replacement', true);
+        $this->assertSame(
+            2,
+            VerificationCode::where('delivery_id', $delivery->id)
+                ->whereNotNull('code_encrypted')
+                ->count(),
+        );
+    }
+
+    public function test_show_does_not_find_another_distributors_delivery(): void
+    {
+        $me = $this->distributor();
+        $other = $this->distributor();
+        $delivery = $this->receiveDelivery(
+            $other, $this->branch(), Delivery::STATUS_PAID,
+        );
+
+        $this->actingAs($me, 'api')
+            ->getJson("/api/v1/distributor/deliveries/{$delivery->id}/verification")
+            ->assertNotFound();
+    }
+
+    public function test_show_forbids_rider_role(): void
+    {
+        $distributor = $this->distributor();
+        $delivery = $this->receiveDelivery(
+            $distributor, $this->branch(), Delivery::STATUS_PAID,
+        );
+        $rider = $this->rider();
+
+        $this->actingAs($rider, 'api')
+            ->getJson("/api/v1/distributor/deliveries/{$delivery->id}/verification")
+            ->assertForbidden();
+    }
+
+    public function test_show_requires_authentication(): void
+    {
+        $distributor = $this->distributor();
+        $delivery = $this->receiveDelivery(
+            $distributor, $this->branch(), Delivery::STATUS_PAID,
+        );
+
+        $this->getJson("/api/v1/distributor/deliveries/{$delivery->id}/verification")
+            ->assertUnauthorized();
     }
 
     public function test_issue_requires_distributor_to_own_delivery(): void
@@ -201,7 +346,7 @@ class DeliveryVerificationWiringTest extends TestCase
             'status' => Delivery::STATUS_ACCEPTED,
         ]);
         $rawCode = $this->issueCode($delivery, VerificationCode::TYPE_DISTRIBUTOR, $distributor);
-        $wrongCode = ((int) $rawCode[0] + 1) % 10 . substr($rawCode, 1);
+        $wrongCode = ((int) $rawCode[0] + 1) % 10 .substr($rawCode, 1);
 
         $this->actingAs($rider, 'api')
             ->postJson("/api/v1/rider/deliveries/{$delivery->id}/pickup", [
@@ -290,7 +435,7 @@ class DeliveryVerificationWiringTest extends TestCase
             'picked_up_at' => now()->subMinutes(10),
         ]);
         $rawCode = $this->issueCode($delivery, VerificationCode::TYPE_RECIPIENT, $distributor);
-        $wrongCode = ((int) $rawCode[0] + 1) % 10 . substr($rawCode, 1);
+        $wrongCode = ((int) $rawCode[0] + 1) % 10 .substr($rawCode, 1);
 
         $this->actingAs($rider, 'api')
             ->postJson("/api/v1/rider/deliveries/{$delivery->id}/deliver", [
@@ -363,7 +508,7 @@ class DeliveryVerificationWiringTest extends TestCase
         $receiver = $this->receiver($branch);
         $delivery = $this->receiveDelivery($distributor, $branch, Delivery::STATUS_ACCEPTED, $rider);
         $rawCode = $this->issueCode($delivery, VerificationCode::TYPE_DISTRIBUTOR, $distributor);
-        $wrongCode = ((int) $rawCode[0] + 1) % 10 . substr($rawCode, 1);
+        $wrongCode = ((int) $rawCode[0] + 1) % 10 .substr($rawCode, 1);
 
         $this->actingAs($receiver, 'api')
             ->postJson("/api/v1/receiver/packages/{$delivery->id}/release", [

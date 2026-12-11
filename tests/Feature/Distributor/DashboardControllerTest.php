@@ -5,6 +5,7 @@ namespace Tests\Feature\Distributor;
 use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
+use App\Models\DispatcherTicket;
 use App\Models\PricingConfig;
 use App\Models\Role;
 use App\Models\User;
@@ -21,8 +22,8 @@ class DashboardControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
         Carbon::setTestNow('2026-11-04 14:00:00');
     }
 
@@ -103,6 +104,66 @@ class DashboardControllerTest extends TestCase
                     'generated_at',
                 ],
             ]);
+    }
+
+    public function test_recent_deliveries_include_contact_and_dispatch_details(): void
+    {
+        $distributor = $this->distributor();
+        $distributor->update([
+            'name' => 'Asha Distributor',
+            'phone' => '0711111111',
+        ]);
+        $branch = Branch::factory()->create([
+            'name' => 'Kariakoo Branch',
+            'address' => 'Market Street',
+        ]);
+        $manager = User::factory()->role(Role::MANAGER)->create([
+            'name' => 'Manager One',
+        ]);
+        $delivery = $this->deliveryFor($distributor, $branch, [
+            'service_type' => Delivery::SERVICE_REGIONAL,
+            'status' => Delivery::STATUS_DISPATCHED,
+            'recipient_name' => 'Neema Recipient',
+            'recipient_phone' => '0722222222',
+            'destination_region' => 'Mwanza',
+            'destination_district' => 'Nyamagana',
+            'destination_bus_stop' => 'Buzuruga',
+        ]);
+        DispatcherTicket::factory()
+            ->for($delivery)
+            ->create([
+                'dispatcher_id' => $manager->id,
+                'provider_name' => 'Kilimanjaro Express',
+                'ticket_number' => 'TKT-REG-102',
+                'route_from' => 'Dar es Salaam',
+                'route_to' => 'Mwanza',
+            ]);
+
+        $response = $this->actingAs($distributor, 'api')
+            ->getJson('/api/v1/distributor/dashboard');
+
+        $response
+            ->assertOk()
+            ->assertJsonPath(
+                'data.recent_deliveries.0.distributor.name',
+                'Asha Distributor',
+            )
+            ->assertJsonPath(
+                'data.recent_deliveries.0.distributor.phone',
+                '0711111111',
+            )
+            ->assertJsonPath(
+                'data.recent_deliveries.0.pickup_branch.name',
+                'Kariakoo Branch',
+            )
+            ->assertJsonPath(
+                'data.recent_deliveries.0.dispatcher_ticket.ticket_number',
+                'TKT-REG-102',
+            )
+            ->assertJsonPath(
+                'data.recent_deliveries.0.dispatcher_ticket.dispatcher.name',
+                'Manager One',
+            );
     }
 
     // ─── Delivery counts ──────────────────────────────────────

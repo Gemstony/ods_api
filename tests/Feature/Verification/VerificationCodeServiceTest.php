@@ -70,6 +70,13 @@ class VerificationCodeServiceTest extends TestCase
         $this->assertTrue(ctype_digit($rawCode));
         $this->assertNotSame($rawCode, $code->code_hash);
         $this->assertSame(hash('sha256', $rawCode), $code->code_hash);
+        $this->assertSame($rawCode, $code->recoverRawCode());
+        $this->assertNotSame(
+            $rawCode,
+            $code->getRawOriginal('code_encrypted'),
+        );
+        $this->assertArrayNotHasKey('code_hash', $code->toArray());
+        $this->assertArrayNotHasKey('code_encrypted', $code->toArray());
         $this->assertNull($code->verified_at);
         $this->assertSame(0, (int) $code->attempt_count);
     }

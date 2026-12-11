@@ -45,7 +45,13 @@ class ManagerPackagesController extends Controller
             );
         }
 
-        $packages = Delivery::with(['items', 'rider'])
+        $packages = Delivery::with([
+            'items',
+            'distributor:id,name,phone',
+            'pickupBranch:id,name,address',
+            'rider:id,name',
+            'pendingManualPayment',
+        ])
             ->where('pickup_branch_id', $branchId)
             ->whereIn('service_type', [
                 Delivery::SERVICE_RECEIVE,

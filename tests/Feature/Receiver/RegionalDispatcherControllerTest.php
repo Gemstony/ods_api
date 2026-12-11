@@ -101,6 +101,75 @@ class RegionalDispatcherControllerTest extends TestCase
         $this->assertSame('regional', $response->json('data.data.0.service_type'));
     }
 
+    public function test_index_includes_delivery_contacts_orders_and_dispatch_details(): void
+    {
+        $branch = $this->branch();
+        $manager = $this->manager($branch);
+        $distributor = User::factory()->role(Role::DISTRIBUTOR)->create([
+            'name' => 'Asha Distributor',
+            'phone' => '0711111111',
+        ]);
+        $delivery = $this->makeRegional($branch, Delivery::STATUS_DISPATCHED);
+        $delivery->update([
+            'distributor_id' => $distributor->id,
+            'recipient_name' => 'Neema Recipient',
+            'recipient_phone' => '0722222222',
+            'destination_region' => 'Mwanza',
+            'destination_district' => 'Nyamagana',
+            'destination_bus_stop' => 'Buzuruga',
+        ]);
+        $delivery->items()->create([
+            'exgo_order_id' => 'EXGO-REG-123',
+            'sort_order' => 0,
+        ]);
+        DispatcherTicket::factory()
+            ->for($delivery)
+            ->create([
+                'dispatcher_id' => $manager->id,
+                'provider_name' => 'Kilimanjaro Express',
+                'provider_type' => DispatcherTicket::PROVIDER_BUS,
+                'ticket_number' => 'TKT-REG-123',
+                'route_from' => 'Dar es Salaam',
+                'route_to' => 'Mwanza',
+                'transport_fare' => 4200,
+                'notes' => 'Platform 4',
+            ]);
+
+        $response = $this->actingAs($manager, 'api')
+            ->getJson('/api/v1/manager/regional?status=dispatched');
+
+        $response
+            ->assertOk()
+            ->assertJsonPath('data.data.0.distributor.name', 'Asha Distributor')
+            ->assertJsonPath('data.data.0.distributor.phone', '0711111111')
+            ->assertJsonPath('data.data.0.recipient_name', 'Neema Recipient')
+            ->assertJsonPath('data.data.0.recipient_phone', '0722222222')
+            ->assertJsonPath('data.data.0.destination_region', 'Mwanza')
+            ->assertJsonPath('data.data.0.destination_district', 'Nyamagana')
+            ->assertJsonPath('data.data.0.destination_bus_stop', 'Buzuruga')
+            ->assertJsonPath('data.data.0.items.0.exgo_order_id', 'EXGO-REG-123')
+            ->assertJsonPath(
+                'data.data.0.dispatcher_ticket.provider_name',
+                'Kilimanjaro Express',
+            )
+            ->assertJsonPath(
+                'data.data.0.dispatcher_ticket.ticket_number',
+                'TKT-REG-123',
+            )
+            ->assertJsonPath(
+                'data.data.0.dispatcher_ticket.transport_fare',
+                4200,
+            )
+            ->assertJsonPath(
+                'data.data.0.dispatcher_ticket.notes',
+                'Platform 4',
+            )
+            ->assertJsonPath(
+                'data.data.0.dispatcher_ticket.dispatcher.name',
+                $manager->name,
+            );
+    }
+
     public function test_index_filters_by_status(): void
     {
         $branch = $this->branch();

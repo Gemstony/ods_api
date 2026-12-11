@@ -55,7 +55,10 @@ class VerificationCodeService
             VerificationCode::where('delivery_id', $delivery->id)
                 ->where('code_type', $codeType)
                 ->whereNull('verified_at')
-                ->update(['expires_at' => now()]);
+                ->update([
+                    'expires_at' => now(),
+                    'code_encrypted' => null,
+                ]);
 
             return VerificationCode::issueFor(
                 $delivery,
@@ -86,6 +89,134 @@ class VerificationCodeService
         );
 
         return [$model, $rawCode];
+    }
+
+    /**
+     * Return the latest recoverable pair for the distributor's delivery.
+     *
+     * @return array{
+     *     has_codes: bool,
+     *     requires_replacement: bool,
+     *     codes: ?array{
+     *         distributor: array{code: string, expires_at: ?string},
+     *         recipient: array{code: string, expires_at: ?string}
+     *     }
+     * }
+     */
+    public function currentCodesForDelivery(Delivery $delivery, User $distributor): array
+    {
+        $distributorCode = $this->latestCodeFor(
+            $delivery,
+            VerificationCode::TYPE_DISTRIBUTOR,
+        );
+        $recipientCode = $this->latestCodeFor(
+            $delivery,
+            VerificationCode::TYPE_RECIPIENT,
+        );
+
+        if ($distributorCode === null || $recipientCode === null) {
+            return [
+                'has_codes' => false,
+                'requires_replacement' => $distributorCode !== null
+                    || $recipientCode !== null,
+                'codes' => null,
+            ];
+        }
+
+        if (
+            (int) $distributorCode->issued_to_user_id !== $distributor->id
+            || (int) $recipientCode->issued_to_user_id !== $distributor->id
+        ) {
+            return [
+                'has_codes' => false,
+                'requires_replacement' => true,
+                'codes' => null,
+            ];
+        }
+
+        $distributorRaw = $distributorCode->isExpired()
+            ? null
+            : $distributorCode->recoverRawCode();
+        $recipientRaw = $recipientCode->isExpired()
+            ? null
+            : $recipientCode->recoverRawCode();
+
+        if ($distributorRaw === null || $recipientRaw === null) {
+            return [
+                'has_codes' => false,
+                'requires_replacement' => true,
+                'codes' => null,
+            ];
+        }
+
+        return [
+            'has_codes' => true,
+            'requires_replacement' => false,
+            'codes' => [
+                'distributor' => [
+                    'code' => $distributorRaw,
+                    'expires_at' => $distributorCode->expires_at?->toIso8601String(),
+                ],
+                'recipient' => [
+                    'code' => $recipientRaw,
+                    'expires_at' => $recipientCode->expires_at?->toIso8601String(),
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Return only the recoverable pickup code for a branch manager.
+     *
+     * @return array{
+     *     has_code: bool,
+     *     requires_replacement: bool,
+     *     manager_code: ?array{code: string, expires_at: ?string}
+     * }
+     */
+    public function managerCodeForDelivery(Delivery $delivery): array
+    {
+        $code = $this->latestCodeFor(
+            $delivery,
+            VerificationCode::TYPE_DISTRIBUTOR,
+        );
+
+        if ($code === null) {
+            return [
+                'has_code' => false,
+                'requires_replacement' => false,
+                'manager_code' => null,
+            ];
+        }
+
+        if (
+            (int) $code->issued_to_user_id !== (int) $delivery->distributor_id
+            || $code->isExpired()
+        ) {
+            return [
+                'has_code' => false,
+                'requires_replacement' => true,
+                'manager_code' => null,
+            ];
+        }
+
+        $rawCode = $code->recoverRawCode();
+        if ($rawCode === null) {
+            return [
+                'has_code' => false,
+                'requires_replacement' => true,
+                'manager_code' => null,
+            ];
+        }
+
+        return [
+            'has_code' => true,
+            'requires_replacement' => false,
+            'manager_code' => [
+                'code' => $rawCode,
+                'expires_at' => $code->expires_at?->toIso8601String(),
+            ],
+        ];
     }
 
     // ═════════════════════════════════════════════════════════

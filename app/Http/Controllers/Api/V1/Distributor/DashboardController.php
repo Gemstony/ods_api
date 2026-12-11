@@ -83,7 +83,14 @@ class DashboardController extends Controller
 
         // ─── Recent deliveries (last 3) ──────────────────────
         $recent = (clone $baseQuery)
-            ->with(['items', 'pendingManualPayment'])
+            ->with([
+                'items',
+                'distributor:id,name,phone',
+                'pickupBranch:id,name,address',
+                'rider:id,name',
+                'dispatcherTicket.dispatcher:id,name',
+                'pendingManualPayment',
+            ])
             ->orderByDesc('created_at')
             ->limit(3)
             ->get();
@@ -96,24 +103,24 @@ class DashboardController extends Controller
         return $this->success(
             data: [
                 'deliveries' => [
-                    'active_count'            => $activeCount,
-                    'awaiting_payment_count'  => $awaitingPayment,
-                    'delivered_this_month'    => $deliveredThisMonth,
-                    'total_this_month'        => $totalThisMonth,
+                    'active_count' => $activeCount,
+                    'awaiting_payment_count' => $awaitingPayment,
+                    'delivered_this_month' => $deliveredThisMonth,
+                    'total_this_month' => $totalThisMonth,
                 ],
                 'revenue' => [
                     'spent_this_month_tsh' => $spentThisMonth,
                 ],
                 'rewards' => [
-                    'progress'   => $reward->toArray(),
+                    'progress' => $reward->toArray(),
                     'thresholds' => [
-                        'tier1'                 => (int) $config->reward_tier1_threshold,
-                        'tier2'                 => (int) $config->reward_tier2_threshold,
-                        'tier1_discount_percent'=> (float) $config->reward_tier1_discount_percent,
+                        'tier1' => (int) $config->reward_tier1_threshold,
+                        'tier2' => (int) $config->reward_tier2_threshold,
+                        'tier1_discount_percent' => (float) $config->reward_tier1_discount_percent,
                     ],
                 ],
                 'recent_deliveries' => $recentItems,
-                'generated_at'      => now()->toIso8601String(),
+                'generated_at' => now()->toIso8601String(),
             ],
             message: 'OK',
         );

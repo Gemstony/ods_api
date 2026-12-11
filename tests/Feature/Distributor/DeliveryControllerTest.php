@@ -5,6 +5,7 @@ namespace Tests\Feature\Distributor;
 use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
+use App\Models\DispatcherTicket;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\PricingConfigSeeder;
@@ -130,16 +131,49 @@ class DeliveryControllerTest extends TestCase
     public function test_show_returns_own_delivery(): void
     {
         $distributor = $this->distributor();
+        $distributor->update([
+            'name' => 'Asha Distributor',
+            'phone' => '0711111111',
+        ]);
+        $branch = Branch::factory()->create([
+            'name' => 'Kariakoo Branch',
+            'address' => 'Market Street',
+        ]);
         $delivery = Delivery::factory()->create([
             'distributor_id' => $distributor->id,
+            'pickup_branch_id' => $branch->id,
+            'service_type' => Delivery::SERVICE_REGIONAL,
+            'status' => Delivery::STATUS_DISPATCHED,
+            'recipient_name' => 'Neema Recipient',
+            'recipient_phone' => '0722222222',
+            'destination_region' => 'Mwanza',
+            'destination_district' => 'Nyamagana',
+            'destination_bus_stop' => 'Buzuruga',
         ]);
+        DispatcherTicket::factory()
+            ->for($delivery)
+            ->create([
+                'provider_name' => 'Kilimanjaro Express',
+                'ticket_number' => 'TKT-REG-101',
+                'route_from' => 'Dar es Salaam',
+                'route_to' => 'Mwanza',
+            ]);
 
         $response = $this->actingAs($distributor, 'api')
             ->getJson("/api/v1/distributor/deliveries/{$delivery->id}");
 
         $response
             ->assertStatus(200)
-            ->assertJsonPath('data.id', $delivery->id);
+            ->assertJsonPath('data.id', $delivery->id)
+            ->assertJsonPath('data.distributor.name', 'Asha Distributor')
+            ->assertJsonPath('data.distributor.phone', '0711111111')
+            ->assertJsonPath('data.pickup_branch.name', 'Kariakoo Branch')
+            ->assertJsonPath('data.recipient_name', 'Neema Recipient')
+            ->assertJsonPath('data.recipient_phone', '0722222222')
+            ->assertJsonPath(
+                'data.dispatcher_ticket.ticket_number',
+                'TKT-REG-101',
+            );
     }
 
     public function test_show_returns_404_for_other_distributor(): void
