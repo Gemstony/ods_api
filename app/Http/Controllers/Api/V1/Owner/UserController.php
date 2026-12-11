@@ -12,6 +12,7 @@ use App\Models\Branch;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
+use App\Services\Notifications\NotificationService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,6 +39,7 @@ class UserController extends Controller
 
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly NotificationService $notifications,
     ) {}
 
     // ─── index ────────────────────────────────────────────────
@@ -106,6 +108,7 @@ class UserController extends Controller
     public function show(User $user): JsonResponse
     {
         $user->load(['role.permissions', 'branch']);
+
         return $this->success(new UserResource($user), 'OK');
     }
 
@@ -153,6 +156,7 @@ class UserController extends Controller
         $this->auditLogger->logUserCreated($request->user(), $user);
 
         $user->load(['role.permissions', 'branch']);
+
         return $this->success(
             data: new UserResource($user),
             message: 'User created.',
@@ -205,6 +209,7 @@ class UserController extends Controller
         );
 
         $user->load(['role.permissions', 'branch']);
+
         return $this->success(new UserResource($user), 'User updated.');
     }
 
@@ -221,6 +226,10 @@ class UserController extends Controller
 
         $user->update(['status' => User::STATUS_ACTIVE]);
 
+        if ($user->hasRole(Role::DISTRIBUTOR)) {
+            $this->notifications->distributorAccountApproved($user);
+        }
+
         $this->auditLogger->logCurrentUser(
             action: 'user.approved',
             description: "Approved {$user->name} ({$user->role?->name})",
@@ -228,6 +237,7 @@ class UserController extends Controller
         );
 
         $user->load(['role.permissions', 'branch']);
+
         return $this->success(
             new UserResource($user),
             'Account approved.',
@@ -281,6 +291,7 @@ class UserController extends Controller
         );
 
         $user->load(['role.permissions', 'branch']);
+
         return $this->success(new UserResource($user), 'Status updated.');
     }
 

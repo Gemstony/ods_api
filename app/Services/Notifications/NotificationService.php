@@ -96,6 +96,22 @@ class NotificationService
     // Typed event helpers — called from the write-side controllers
     // ═════════════════════════════════════════════════════════
 
+    public function distributorAccountApproved(User $distributor): void
+    {
+        $message = 'ODS: Your distributor account has been approved. '
+            .'You can now sign in to the ODS app.';
+
+        $this->notify(
+            user: $distributor,
+            type: NotificationType::DistributorAccountApproved,
+            title: 'Distributor account approved',
+            body: 'Your ODS distributor account has been approved. '
+                .'You can now sign in to the ODS app.',
+            data: ['sms_message' => $message],
+            channels: ['in_app', 'sms'],
+        );
+    }
+
     public function paymentCompleted(Payment $payment): void
     {
         $delivery = $payment->delivery;

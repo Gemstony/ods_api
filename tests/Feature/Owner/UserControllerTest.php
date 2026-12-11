@@ -3,6 +3,8 @@
 namespace Tests\Feature\Owner;
 
 use App\Models\Branch;
+use App\Models\Notification;
+use App\Models\RefreshToken;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -16,7 +18,7 @@ class UserControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
+        (new RoleSeeder)->run();
     }
 
     protected function owner(): User
@@ -397,7 +399,10 @@ class UserControllerTest extends TestCase
     public function test_approve_activates_pending_distributor(): void
     {
         $owner = $this->owner();
-        $distributor = User::factory()->role(Role::DISTRIBUTOR)->pending()->create();
+        $distributor = User::factory()
+            ->role(Role::DISTRIBUTOR)
+            ->pending()
+            ->create(['phone' => '255712345678']);
 
         $response = $this->actingAs($owner, 'api')
             ->postJson("/api/v1/owner/users/{$distributor->id}/approve");
@@ -407,6 +412,34 @@ class UserControllerTest extends TestCase
             ->assertJsonPath('data.status', 'active');
 
         $this->assertSame(User::STATUS_ACTIVE, $distributor->fresh()->status);
+        $notification = Notification::query()
+            ->where('user_id', $distributor->id)
+            ->where('type', 'distributor.account_approved')
+            ->firstOrFail();
+        $this->assertSame(Notification::STATUS_PENDING, $notification->status);
+        $this->assertSame(['in_app', 'sms'], $notification->channels);
+        $this->assertSame(
+            'ODS: Your distributor account has been approved. You can now sign in to the ODS app.',
+            $notification->data['sms_message'],
+        );
+    }
+
+    public function test_approving_a_non_distributor_does_not_queue_distributor_sms(): void
+    {
+        $owner = $this->owner();
+        $manager = User::factory()->role(Role::MANAGER)->pending()->create();
+
+        $response = $this->actingAs($owner, 'api')
+            ->postJson("/api/v1/owner/users/{$manager->id}/approve");
+
+        $response->assertOk()->assertJsonPath('data.status', 'active');
+        $this->assertSame(
+            0,
+            Notification::query()
+                ->where('user_id', $manager->id)
+                ->where('type', 'distributor.account_approved')
+                ->count(),
+        );
     }
 
     public function test_approve_rejects_non_pending_user(): void
@@ -484,9 +517,9 @@ class UserControllerTest extends TestCase
         $user = User::factory()->role(Role::MANAGER)->create();
 
         // Simulate an active token
-        \App\Models\RefreshToken::create([
+        RefreshToken::create([
             'user_id' => $user->id,
-            'token_hash' => hash('sha256', 'tok-' . $user->id),
+            'token_hash' => hash('sha256', 'tok-'.$user->id),
             'expires_at' => now()->addDays(14),
         ]);
 
@@ -497,7 +530,7 @@ class UserControllerTest extends TestCase
             ->assertStatus(200);
 
         $this->assertNotNull(
-            \App\Models\RefreshToken::where('user_id', $user->id)->first()->revoked_at,
+            RefreshToken::where('user_id', $user->id)->first()->revoked_at,
         );
     }
 
@@ -525,9 +558,9 @@ class UserControllerTest extends TestCase
         $owner = $this->owner();
         $user = User::factory()->role(Role::MANAGER)->create();
 
-        \App\Models\RefreshToken::create([
+        RefreshToken::create([
             'user_id' => $user->id,
-            'token_hash' => hash('sha256', 'tok-' . $user->id),
+            'token_hash' => hash('sha256', 'tok-'.$user->id),
             'expires_at' => now()->addDays(14),
         ]);
 
@@ -539,7 +572,7 @@ class UserControllerTest extends TestCase
             ->assertStatus(200);
 
         $this->assertNotNull(
-            \App\Models\RefreshToken::where('user_id', $user->id)->first()->revoked_at,
+            RefreshToken::where('user_id', $user->id)->first()->revoked_at,
         );
     }
 }
