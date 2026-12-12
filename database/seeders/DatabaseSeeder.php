@@ -21,6 +21,7 @@ class DatabaseSeeder extends Seeder
             OwnerSeeder::class,
             PricingConfigSeeder::class,
             SettingsSeeder::class,
+            PaymentMethodSeeder::class,
         ]);
     }
 }

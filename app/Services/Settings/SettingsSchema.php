@@ -36,8 +36,8 @@ class SettingsSchema
         'finance.expense_categories.*' => 'string|max:50',
 
         // ─── Payments ─────────────────────────────────────────
-        'payments.enabled_methods' => 'required|array|min:1',
-        'payments.enabled_methods.*' => 'string|in:clickpesa,cash,manual',
+        // NOTE: `payments.enabled_methods` was removed — the
+        // `payment_methods` table (is_active) is now the source of truth.
         'payments.refund_window_hours' => 'required|integer|min:0|max:720',
         'payments.max_manual_refund_tsh' => 'required|integer|min:0|max:10000000',
 

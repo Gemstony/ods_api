@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Seeders;
 
+use App\Models\PaymentMethod;
 use App\Models\Permission;
 use App\Models\PricingConfig;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\OwnerSeeder;
+use Database\Seeders\PaymentMethodSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\PricingConfigSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -39,6 +41,7 @@ class DatabaseSeederTest extends TestCase
         (new OwnerSeeder)->run();
         (new PricingConfigSeeder)->run();
         (new SettingsSeeder)->run();
+        (new PaymentMethodSeeder)->run();
     }
 
     // ─── Roles ─────────────────────────────────────────────────
@@ -150,13 +153,28 @@ class DatabaseSeederTest extends TestCase
         $this->assertSame(10, Setting::get('batching.window_minutes'));
         $this->assertEquals(5.0, Setting::get('location.pickup_radius_km'));
         $this->assertSame(true, Setting::get('security.verification_required_delivery'));
-        $this->assertSame(['clickpesa'], Setting::get('payments.enabled_methods'));
+        $this->assertNull(Setting::get('payments.enabled_methods'));
         $this->assertSame('0.1.0', Setting::get('app.min_supported_version'));
         $this->assertSame(
             'https://play.google.com/store/apps/details?id=com.ods.ods_app',
             Setting::get('app.play_store_url'),
         );
         $this->assertSame(false, Setting::get('app.maintenance_mode'));
+    }
+
+    // ─── Payment methods ───────────────────────────────────────
+    public function test_default_payment_methods_are_seeded(): void
+    {
+        $clickpesa = PaymentMethod::where('slug', PaymentMethod::SLUG_CLICKPESA)->firstOrFail();
+        $this->assertTrue($clickpesa->is_system);
+        $this->assertTrue($clickpesa->is_active);
+
+        foreach (['cash', 'manual'] as $slug) {
+            $this->assertDatabaseHas('payment_methods', [
+                'slug' => $slug,
+                'is_system' => false,
+            ]);
+        }
     }
 
     public function test_app_settings_are_public(): void
@@ -180,6 +198,7 @@ class DatabaseSeederTest extends TestCase
             'users' => User::count(),
             'pricing_config' => PricingConfig::count(),
             'settings' => Setting::count(),
+            'payment_methods' => PaymentMethod::count(),
         ];
 
         // Re-run every seeder.
@@ -189,12 +208,14 @@ class DatabaseSeederTest extends TestCase
         (new OwnerSeeder)->run();
         (new PricingConfigSeeder)->run();
         (new SettingsSeeder)->run();
+        (new PaymentMethodSeeder)->run();
 
         $this->assertSame($firstCounts['roles'], Role::count());
         $this->assertSame($firstCounts['permissions'], Permission::count());
         $this->assertSame($firstCounts['users'], User::count());
         $this->assertSame($firstCounts['pricing_config'], PricingConfig::count());
         $this->assertSame($firstCounts['settings'], Setting::count());
+        $this->assertSame($firstCounts['payment_methods'], PaymentMethod::count());
     }
 
     // ─── End-to-end: seeded Owner can log in via HTTP ──────────

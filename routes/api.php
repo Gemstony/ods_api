@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\V1\Owner\EarningLedgerController;
 use App\Http\Controllers\Api\V1\Owner\FinanceController;
 use App\Http\Controllers\Api\V1\Owner\ManualPaymentController as OwnerManualPaymentController;
 use App\Http\Controllers\Api\V1\Owner\PaymentLedgerController;
+use App\Http\Controllers\Api\V1\Owner\PaymentMethodController;
 use App\Http\Controllers\Api\V1\Owner\PayoutLedgerController;
 use App\Http\Controllers\Api\V1\Owner\PricingConfigController;
 use App\Http\Controllers\Api\V1\Owner\ReconciliationController;
@@ -120,6 +121,10 @@ Route::prefix('v1')->group(function () {
                 ->where('key', '[A-Za-z0-9._-]+');
             Route::get('pricing-config', [PricingConfigController::class, 'show']);
             Route::put('pricing-config', [PricingConfigController::class, 'update']);
+
+            // Payment methods (system methods are protected by the controller)
+            Route::apiResource('payment-methods', PaymentMethodController::class)
+                ->only(['index', 'store', 'update', 'destroy']);
 
             // ─── Ledger (Phase 11.4) ─────────────────────────
             // `payments/pending` MUST come before `payments/{payment}`

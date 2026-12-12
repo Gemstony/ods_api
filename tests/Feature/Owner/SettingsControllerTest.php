@@ -182,14 +182,14 @@ class SettingsControllerTest extends TestCase
         $owner = $this->owner();
 
         $response = $this->actingAs($owner, 'api')
-            ->putJson('/api/v1/owner/settings/payments.enabled_methods', [
-                'value' => ['clickpesa', 'cash'],
+            ->putJson('/api/v1/owner/settings/finance.expense_categories', [
+                'value' => ['fuel', 'salary', 'other'],
             ]);
 
         $response->assertStatus(200);
         $this->assertSame(
-            ['clickpesa', 'cash'],
-            Setting::get('payments.enabled_methods'),
+            ['fuel', 'salary', 'other'],
+            Setting::get('finance.expense_categories'),
         );
     }
 
@@ -198,8 +198,21 @@ class SettingsControllerTest extends TestCase
         $owner = $this->owner();
 
         $this->actingAs($owner, 'api')
+            ->putJson('/api/v1/owner/settings/finance.expense_categories', [
+                'value' => ['fuel', str_repeat('x', 51)],
+            ])
+            ->assertStatus(422);
+    }
+
+    public function test_update_rejects_deprecated_payment_method_setting(): void
+    {
+        $owner = $this->owner();
+
+        // `payments.enabled_methods` was replaced by the payment_methods
+        // table — writes against the old key must fail cleanly.
+        $this->actingAs($owner, 'api')
             ->putJson('/api/v1/owner/settings/payments.enabled_methods', [
-                'value' => ['clickpesa', 'bitcoin'],
+                'value' => ['clickpesa'],
             ])
             ->assertStatus(422);
     }

@@ -37,7 +37,7 @@ class SettingsSeeder extends Seeder
             ['finance.expense_categories',              ['fuel', 'salary', 'rent', 'utilities', 'supplies', 'maintenance', 'transport_provider', 'other'], 'finance', 'Categories for operating expenses', false],
 
             // ─── Payments ─────────────────────────────────────────
-            ['payments.enabled_methods',                ['clickpesa'], 'payments', 'Enabled payment methods', false],
+            // `payments.enabled_methods` is deprecated — see PaymentMethodSeeder.
             ['payments.refund_window_hours',            24,    'payments',      'Hours after payment during which a refund is possible', false],
             ['payments.max_manual_refund_tsh',          50000, 'payments',      'Maximum manual refund (TZS) a Manager can approve', false],
 
