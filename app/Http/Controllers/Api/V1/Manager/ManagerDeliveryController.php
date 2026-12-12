@@ -133,6 +133,7 @@ class ManagerDeliveryController extends Controller
             'rider:id,name',
             'dispatcherTicket.dispatcher:id,name',
             'pendingManualPayment',
+            'latestPayment.paymentMethod',
         ])
             ->where('pickup_branch_id', $branchId)
             ->where('id', $delivery)

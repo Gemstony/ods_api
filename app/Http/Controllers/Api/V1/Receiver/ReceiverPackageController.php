@@ -7,10 +7,12 @@ use App\Http\Resources\DeliveryResource;
 use App\Models\Delivery;
 use App\Models\VerificationCode;
 use App\Services\Audit\AuditLogger;
+use App\Services\Notifications\NotificationService;
 use App\Services\Verification\VerificationCodeService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Receiver-facing package handover endpoints.
@@ -25,15 +27,15 @@ class ReceiverPackageController extends Controller
     public function __construct(
         private readonly AuditLogger $auditLogger,
         private readonly VerificationCodeService $verification,
-        private readonly \App\Services\Notifications\NotificationService $notifications,
-    ) {
-    }
+        private readonly NotificationService $notifications,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
         $branchId = $this->branchId($request);
-        if ($branchId instanceof JsonResponse)
+        if ($branchId instanceof JsonResponse) {
             return $branchId;
+        }
 
         $query = Delivery::query()
             ->where('pickup_branch_id', $branchId)
@@ -65,7 +67,7 @@ class ReceiverPackageController extends Controller
             Delivery::STATUS_EXPIRED,
         ];
         $filtered = array_values(array_intersect($requested, $valid));
-        if (!empty($filtered)) {
+        if (! empty($filtered)) {
             $query->whereIn('status', $filtered);
         }
 
@@ -93,8 +95,9 @@ class ReceiverPackageController extends Controller
     public function show(Request $request, int $delivery): JsonResponse
     {
         $model = $this->resolvePackage($request, $delivery);
-        if ($model instanceof JsonResponse)
+        if ($model instanceof JsonResponse) {
             return $model;
+        }
 
         return $this->success(new DeliveryResource($model), 'OK');
     }
@@ -102,8 +105,9 @@ class ReceiverPackageController extends Controller
     public function verify(Request $request, int $delivery): JsonResponse
     {
         $model = $this->resolvePackage($request, $delivery);
-        if ($model instanceof JsonResponse)
+        if ($model instanceof JsonResponse) {
             return $model;
+        }
 
         [$canRelease, $reason] = $this->evaluateRelease($model);
 
@@ -125,11 +129,12 @@ class ReceiverPackageController extends Controller
     public function release(Request $request, int $delivery): JsonResponse
     {
         $model = $this->resolvePackage($request, $delivery);
-        if ($model instanceof JsonResponse)
+        if ($model instanceof JsonResponse) {
             return $model;
+        }
 
         [$canRelease, $reason] = $this->evaluateRelease($model);
-        if (!$canRelease) {
+        if (! $canRelease) {
             return $this->error(
                 $reason ?? 'Package cannot be released.',
                 ['current_status' => $model->status],
@@ -159,7 +164,7 @@ class ReceiverPackageController extends Controller
                 $request->user(),
             );
 
-            if (!$result->isSuccess()) {
+            if (! $result->isSuccess()) {
                 return $this->error(
                     $result->outcome->message(),
                     array_merge($result->toArray(), [
@@ -188,7 +193,7 @@ class ReceiverPackageController extends Controller
         try {
             $this->notifications->deliveryPickedUp($model);
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error(
+            Log::error(
                 'Notification write after receiver release failed',
                 ['delivery_id' => $model->id, 'error' => $e->getMessage()],
             );
@@ -212,24 +217,31 @@ class ReceiverPackageController extends Controller
                 403,
             );
         }
+
         return (int) $id;
     }
 
     private function resolvePackage(Request $request, int $id): Delivery|JsonResponse
     {
         $branchId = $this->branchId($request);
-        if ($branchId instanceof JsonResponse)
+        if ($branchId instanceof JsonResponse) {
             return $branchId;
+        }
 
-        $model = Delivery::with(['items', 'rider:id,name,phone'])
+        $model = Delivery::with([
+            'items',
+            'rider:id,name,phone',
+            'latestPayment.paymentMethod',
+        ])
             ->where('pickup_branch_id', $branchId)
             ->where('service_type', Delivery::SERVICE_RECEIVE)
             ->where('id', $id)
             ->first();
 
-        if (!$model) {
+        if (! $model) {
             return $this->error('Package not found.', null, 404);
         }
+
         return $model;
     }
 
@@ -245,6 +257,7 @@ class ReceiverPackageController extends Controller
         if ($delivery->rider_id === null) {
             return [false, 'No rider is assigned to this package yet.'];
         }
+
         return [true, null];
     }
 }

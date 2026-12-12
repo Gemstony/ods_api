@@ -99,7 +99,12 @@ class RiderDeliveryController extends Controller
 
     public function show(Request $request, int $delivery): JsonResponse
     {
-        $model = Delivery::with(['items', 'distributor', 'pickupBranch'])
+        $model = Delivery::with([
+            'items',
+            'distributor',
+            'pickupBranch',
+            'latestPayment.paymentMethod',
+        ])
             ->where('rider_id', $request->user()->id)
             ->where('id', $delivery)
             ->first();

@@ -21,22 +21,34 @@ class Delivery extends Model
     use HasFactory, SoftDeletes;
 
     // ─── Service types ────────────────────────────────────────
-    public const SERVICE_RECEIVE  = 'receive';
-    public const SERVICE_SEND     = 'send';
+    public const SERVICE_RECEIVE = 'receive';
+
+    public const SERVICE_SEND = 'send';
+
     public const SERVICE_REGIONAL = 'regional';
 
     // ─── Statuses ─────────────────────────────────────────────
     public const STATUS_PENDING_PAYMENT = 'pending_payment';
-    public const STATUS_PAID            = 'paid';
-    public const STATUS_BATCHED         = 'batched';
-    public const STATUS_ASSIGNED        = 'assigned';
-    public const STATUS_ACCEPTED        = 'accepted';
-    public const STATUS_PICKED_UP       = 'picked_up';
-    public const STATUS_DISPATCHED      = 'dispatched';
-    public const STATUS_DELIVERED       = 'delivered';
-    public const STATUS_CANCELLED       = 'cancelled';
-    public const STATUS_FAILED          = 'failed';
-    public const STATUS_EXPIRED         = 'expired';
+
+    public const STATUS_PAID = 'paid';
+
+    public const STATUS_BATCHED = 'batched';
+
+    public const STATUS_ASSIGNED = 'assigned';
+
+    public const STATUS_ACCEPTED = 'accepted';
+
+    public const STATUS_PICKED_UP = 'picked_up';
+
+    public const STATUS_DISPATCHED = 'dispatched';
+
+    public const STATUS_DELIVERED = 'delivered';
+
+    public const STATUS_CANCELLED = 'cancelled';
+
+    public const STATUS_FAILED = 'failed';
+
+    public const STATUS_EXPIRED = 'expired';
 
     protected $fillable = [
         'tracking_id',
@@ -62,27 +74,27 @@ class Delivery extends Model
     protected function casts(): array
     {
         return [
-            'pickup_latitude'      => 'float',
-            'pickup_longitude'     => 'float',
+            'pickup_latitude' => 'float',
+            'pickup_longitude' => 'float',
             'destination_latitude' => 'float',
-            'destination_longitude'=> 'float',
-            'distance_km'          => 'float',
-            'rate_per_km'          => 'float',
-            'minimum_fee'          => 'float',
-            'calculated_fee'       => 'float',
-            'ods_delivery_fee'     => 'float',
-            'bus_cargo_fare'       => 'float',
-            'discount_amount'      => 'float',
-            'total_amount'         => 'float',
-            'assigned_at'          => 'datetime',
-            'assignment_expires_at'=> 'datetime',
-            'accepted_at'          => 'datetime',
-            'picked_up_at'         => 'datetime',
-            'delivered_at'         => 'datetime',
-            'dispatched_at'        => 'datetime',
-            'batch_window_start'   => 'datetime',
-            'batch_window_end'     => 'datetime',
-            'cancelled_at'         => 'datetime',
+            'destination_longitude' => 'float',
+            'distance_km' => 'float',
+            'rate_per_km' => 'float',
+            'minimum_fee' => 'float',
+            'calculated_fee' => 'float',
+            'ods_delivery_fee' => 'float',
+            'bus_cargo_fare' => 'float',
+            'discount_amount' => 'float',
+            'total_amount' => 'float',
+            'assigned_at' => 'datetime',
+            'assignment_expires_at' => 'datetime',
+            'accepted_at' => 'datetime',
+            'picked_up_at' => 'datetime',
+            'delivered_at' => 'datetime',
+            'dispatched_at' => 'datetime',
+            'batch_window_start' => 'datetime',
+            'batch_window_end' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 
@@ -139,6 +151,16 @@ class Delivery extends Model
         return $this->hasOne(Payment::class)
             ->where('status', Payment::STATUS_PENDING)
             ->whereIn('method', ['cash', 'manual']);
+    }
+
+    /**
+     * The most recent payment attempt for this delivery — completed,
+     * in-flight, or failed. Detail screens use it to show how the
+     * delivery was (or is being) paid.
+     */
+    public function latestPayment(): HasOne
+    {
+        return $this->hasOne(Payment::class)->latestOfMany();
     }
 
     public function verificationCodes(): HasMany

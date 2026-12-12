@@ -5,6 +5,7 @@ namespace Tests\Feature\ManualPayments;
 use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\Payment;
+use App\Models\PaymentMethod;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\PricingConfigSeeder;
@@ -20,9 +21,9 @@ class ManualPaymentControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
-        (new SettingsSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
+        (new SettingsSeeder)->run();
     }
 
     protected function distributor(): User
@@ -80,6 +81,115 @@ class ManualPaymentControllerTest extends TestCase
             ->assertJsonPath('data.method', 'cash')
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.delivery_status', 'pending_payment');
+    }
+
+    public function test_distributor_manual_with_payment_method_records_proof(): void
+    {
+        $distributor = $this->distributor();
+        $branch = Branch::factory()->create();
+        $delivery = $this->delivery($distributor, $branch);
+        $method = PaymentMethod::factory()->create([
+            'name' => 'Bank Transfer',
+            'slug' => 'bank_transfer',
+        ]);
+
+        $response = $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/manual', [
+                'delivery_id' => $delivery->id,
+                'payment_method_id' => $method->id,
+                'amount' => 5000,
+                'payer_name' => 'Juma Abdalla',
+                'payment_reference' => 'TXN123456',
+            ]);
+
+        $response
+            ->assertStatus(201)
+            ->assertJsonPath('data.method', 'manual')
+            ->assertJsonPath('data.payment_method_id', $method->id)
+            ->assertJsonPath('data.payment_method_name', 'Bank Transfer')
+            ->assertJsonPath('data.payer_name', 'Juma Abdalla')
+            ->assertJsonPath('data.payment_reference', 'TXN123456')
+            ->assertJsonPath('data.status', 'pending');
+
+        $this->assertDatabaseHas('payments', [
+            'delivery_id' => $delivery->id,
+            'payment_method_id' => $method->id,
+            'payer_name' => 'Juma Abdalla',
+            'payment_reference' => 'TXN123456',
+            'amount' => 5000,
+        ]);
+    }
+
+    public function test_distributor_manual_cash_slug_maps_to_cash_method(): void
+    {
+        $distributor = $this->distributor();
+        $branch = Branch::factory()->create();
+        $delivery = $this->delivery($distributor, $branch);
+        $method = PaymentMethod::factory()->create(['slug' => 'cash']);
+
+        $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/manual', [
+                'delivery_id' => $delivery->id,
+                'payment_method_id' => $method->id,
+                'amount' => 5000,
+                'payer_name' => 'Juma Abdalla',
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.method', 'cash');
+    }
+
+    public function test_distributor_manual_requires_proof_with_payment_method(): void
+    {
+        $distributor = $this->distributor();
+        $branch = Branch::factory()->create();
+        $delivery = $this->delivery($distributor, $branch);
+        $method = PaymentMethod::factory()->create();
+
+        $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/manual', [
+                'delivery_id' => $delivery->id,
+                'payment_method_id' => $method->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonStructure(['errors' => ['amount', 'payer_name']]);
+    }
+
+    public function test_distributor_manual_rejects_inactive_payment_method(): void
+    {
+        $distributor = $this->distributor();
+        $branch = Branch::factory()->create();
+        $delivery = $this->delivery($distributor, $branch);
+        $method = PaymentMethod::factory()->inactive()->create();
+
+        $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/manual', [
+                'delivery_id' => $delivery->id,
+                'payment_method_id' => $method->id,
+                'amount' => 5000,
+                'payer_name' => 'Juma Abdalla',
+            ])
+            ->assertStatus(422)
+            ->assertJsonStructure(['errors' => ['payment_method_id']]);
+    }
+
+    public function test_distributor_manual_rejects_system_payment_method(): void
+    {
+        $distributor = $this->distributor();
+        $branch = Branch::factory()->create();
+        $delivery = $this->delivery($distributor, $branch);
+        $method = PaymentMethod::factory()->system()->create([
+            'slug' => 'clickpesa',
+        ]);
+
+        $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/manual', [
+                'delivery_id' => $delivery->id,
+                'payment_method_id' => $method->id,
+                'amount' => 5000,
+                'payer_name' => 'Juma Abdalla',
+            ])
+            ->assertStatus(422)
+            ->assertJsonStructure(['errors' => ['payment_method_id']]);
     }
 
     public function test_distributor_manual_rejects_when_pending_payment_exists(): void

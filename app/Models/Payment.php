@@ -14,21 +14,31 @@ class Payment extends Model
 {
     use HasFactory;
 
-    public const STAGE_FULL           = 'full';
-    public const STAGE_ODS_FEE        = 'ods_fee';
+    public const STAGE_FULL = 'full';
+
+    public const STAGE_ODS_FEE = 'ods_fee';
+
     public const STAGE_TRANSPORT_FARE = 'transport_fare';
 
-    public const STATUS_PENDING    = 'pending';
+    public const STATUS_PENDING = 'pending';
+
     public const STATUS_PROCESSING = 'processing';
-    public const STATUS_COMPLETED  = 'completed';
-    public const STATUS_FAILED     = 'failed';
-    public const STATUS_CANCELLED  = 'cancelled';
-    public const STATUS_REFUNDED   = 'refunded';
-    public const STATUS_EXPIRED    = 'expired';
+
+    public const STATUS_COMPLETED = 'completed';
+
+    public const STATUS_FAILED = 'failed';
+
+    public const STATUS_CANCELLED = 'cancelled';
+
+    public const STATUS_REFUNDED = 'refunded';
+
+    public const STATUS_EXPIRED = 'expired';
 
     public const METHOD_CLICKPESA = 'clickpesa';
-    public const METHOD_CASH      = 'cash';
-    public const METHOD_MANUAL    = 'manual';
+
+    public const METHOD_CASH = 'cash';
+
+    public const METHOD_MANUAL = 'manual';
 
     protected $fillable = [
         'delivery_id',
@@ -36,9 +46,12 @@ class Payment extends Model
         'amount',
         'currency',
         'method',
+        'payment_method_id',
         'status',
         'reference',
         'provider_reference',
+        'payer_name',
+        'payment_reference',
         'initiated_by',
         'initiated_at',
         'paid_at',
@@ -51,12 +64,12 @@ class Payment extends Model
     protected function casts(): array
     {
         return [
-            'amount'       => 'float',
+            'amount' => 'float',
             'initiated_at' => 'datetime',
-            'paid_at'      => 'datetime',
-            'failed_at'    => 'datetime',
-            'expires_at'   => 'datetime',
-            'metadata'     => 'array',
+            'paid_at' => 'datetime',
+            'failed_at' => 'datetime',
+            'expires_at' => 'datetime',
+            'metadata' => 'array',
         ];
     }
 
@@ -86,6 +99,16 @@ class Payment extends Model
     public function initiatedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'initiated_by');
+    }
+
+    /**
+     * The catalogue entry chosen when recording a manual payment — e.g.
+     * Cash, Bank Transfer, Lipa Namba. Null for ClickPesa payments and
+     * records created before the catalogue existed.
+     */
+    public function paymentMethod(): BelongsTo
+    {
+        return $this->belongsTo(PaymentMethod::class);
     }
 
     public function transactions(): HasMany

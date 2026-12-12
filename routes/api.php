@@ -166,8 +166,12 @@ Route::prefix('v1')->group(function () {
             Route::put('pricing-config', [ManagerPricingConfigController::class, 'update']);
 
             // Payment methods (system methods are protected by the controller)
+            // `names()` avoids colliding with the identical apiResource
+            // registered under `owner/` — both would otherwise generate
+            // `payment-methods.index` and break route serialization.
             Route::apiResource('payment-methods', ManagerPaymentMethodController::class)
-                ->only(['index', 'store', 'update', 'destroy']);
+                ->only(['index', 'store', 'update', 'destroy'])
+                ->names('manager.payment-methods');
 
             // Staff
             Route::get('staff', [ManagerStaffController::class, 'index']);

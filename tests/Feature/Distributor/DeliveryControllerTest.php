@@ -6,6 +6,8 @@ use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\DispatcherTicket;
+use App\Models\Payment;
+use App\Models\PaymentMethod;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\PricingConfigSeeder;
@@ -187,6 +189,47 @@ class DeliveryControllerTest extends TestCase
         $this->actingAs($distributor, 'api')
             ->getJson("/api/v1/distributor/deliveries/{$delivery->id}")
             ->assertStatus(404);
+    }
+
+    public function test_show_includes_latest_payment_details(): void
+    {
+        $distributor = $this->distributor();
+        $delivery = Delivery::factory()->create([
+            'distributor_id' => $distributor->id,
+            'status' => Delivery::STATUS_PAID,
+        ]);
+        $method = PaymentMethod::factory()->create([
+            'name' => 'Bank Transfer',
+            'payment_number' => '0152444555',
+            'payment_name' => 'ODS Logistics Ltd',
+        ]);
+        $payment = Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'method' => Payment::METHOD_MANUAL,
+            'payment_method_id' => $method->id,
+            'payer_name' => 'Asha Distributor',
+            'payment_reference' => 'TXN-998877',
+            'initiated_by' => $distributor->id,
+        ]);
+
+        $response = $this->actingAs($distributor, 'api')
+            ->getJson("/api/v1/distributor/deliveries/{$delivery->id}");
+
+        $response
+            ->assertStatus(200)
+            ->assertJsonPath('data.payment.id', $payment->id)
+            ->assertJsonPath('data.payment.method', 'manual')
+            ->assertJsonPath('data.payment.payment_method_name', 'Bank Transfer')
+            ->assertJsonPath(
+                'data.payment.payment_method.payment_number',
+                '0152444555',
+            )
+            ->assertJsonPath(
+                'data.payment.payment_method.payment_name',
+                'ODS Logistics Ltd',
+            )
+            ->assertJsonPath('data.payment.payer_name', 'Asha Distributor')
+            ->assertJsonPath('data.payment.payment_reference', 'TXN-998877');
     }
 
     // ─── pricePreview ─────────────────────────────────────────

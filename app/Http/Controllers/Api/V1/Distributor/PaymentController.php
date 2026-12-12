@@ -7,6 +7,7 @@ use App\Http\Requests\Api\V1\Distributor\InitiatePaymentRequest;
 use App\Http\Requests\Api\V1\Distributor\ManualPaymentRequest;
 use App\Models\Delivery;
 use App\Models\Payment;
+use App\Models\PaymentMethod;
 use App\Services\Payments\PaymentException;
 use App\Services\Payments\PaymentService;
 use App\Traits\ApiResponse;
@@ -74,7 +75,19 @@ class PaymentController extends Controller
             return $this->error('Delivery not found.', null, 404);
         }
 
-        $method = (string) $request->input('method');
+        // Newer clients select a catalogue method; `slug === 'cash'` maps
+        // to the cash method, every other custom method lands in the
+        // generic 'manual' bucket. Legacy clients send `method` directly.
+        $paymentMethod = $request->filled('payment_method_id')
+            ? PaymentMethod::find($request->integer('payment_method_id'))
+            : null;
+
+        $method = $paymentMethod !== null
+            ? ($paymentMethod->slug === Payment::METHOD_CASH
+                ? Payment::METHOD_CASH
+                : Payment::METHOD_MANUAL)
+            : (string) $request->input('method');
+
         $stage = (string) ($request->input('stage') ?: Payment::STAGE_FULL);
         $notes = $request->input('notes') !== null
             ? (string) $request->input('notes')
@@ -87,6 +100,16 @@ class PaymentController extends Controller
                 method: $method,
                 stage: $stage,
                 notes: $notes,
+                paymentMethod: $paymentMethod,
+                amountPaid: $request->filled('amount')
+                    ? (float) $request->input('amount')
+                    : null,
+                payerName: $request->filled('payer_name')
+                    ? (string) $request->input('payer_name')
+                    : null,
+                paymentReference: $request->filled('payment_reference')
+                    ? (string) $request->input('payment_reference')
+                    : null,
             );
         } catch (PaymentException $e) {
             return $this->error($e->getMessage(), $e->context, $e->httpStatus);
@@ -141,7 +164,7 @@ class PaymentController extends Controller
     {
         $userId = $request->user()->id;
 
-        $model = Payment::with('delivery')
+        $model = Payment::with(['delivery', 'paymentMethod:id,name'])
             ->where('id', $paymentId)
             ->whereHas('delivery', fn ($q) => $q->where('distributor_id', $userId))
             ->first();
@@ -167,6 +190,10 @@ class PaymentController extends Controller
             'amount' => (float) $payment->amount,
             'currency' => $payment->currency,
             'method' => $payment->method,
+            'payment_method_id' => $payment->payment_method_id,
+            'payment_method_name' => $payment->paymentMethod?->name,
+            'payer_name' => $payment->payer_name,
+            'payment_reference' => $payment->payment_reference,
             'status' => $payment->status,
             'reference' => $payment->reference,
             'provider_reference' => $payment->provider_reference,

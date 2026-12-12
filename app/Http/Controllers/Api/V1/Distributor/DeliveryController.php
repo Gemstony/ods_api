@@ -135,6 +135,7 @@ class DeliveryController extends Controller
             'rider:id,name',
             'dispatcherTicket.dispatcher:id,name',
             'pendingManualPayment',
+            'latestPayment.paymentMethod',
         ])
             ->where('distributor_id', $request->user()->id)
             ->where('id', $delivery)

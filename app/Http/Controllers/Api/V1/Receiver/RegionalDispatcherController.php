@@ -385,6 +385,7 @@ class RegionalDispatcherController extends Controller
             'distributor:id,name,phone',
             'pickupBranch:id,name,address',
             'dispatcherTicket.dispatcher:id,name',
+            'latestPayment.paymentMethod',
         ])
             ->where('pickup_branch_id', $user->branch_id)
             ->where('service_type', Delivery::SERVICE_REGIONAL)

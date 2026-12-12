@@ -136,6 +136,48 @@ class DeliveryResource extends JsonResource
                 fn () => $this->pendingManualPayment !== null,
             ),
 
+            // Latest payment attempt — lets detail screens show how the
+            // delivery was paid (method, destination number, payer, …).
+            'payment' => $this->whenLoaded('latestPayment', function () {
+                $payment = $this->latestPayment;
+                if ($payment === null) {
+                    return null;
+                }
+
+                $method = $payment->paymentMethod;
+
+                return [
+                    'id' => $payment->id,
+                    'delivery_id' => $payment->delivery_id,
+                    'stage' => $payment->stage,
+                    'amount' => (float) $payment->amount,
+                    'currency' => $payment->currency,
+                    'method' => $payment->method,
+                    'payment_method_id' => $payment->payment_method_id,
+                    'payment_method_name' => $method?->name,
+                    'payment_method' => $method === null ? null : [
+                        'id' => $method->id,
+                        'name' => $method->name,
+                        'slug' => $method->slug,
+                        'description' => $method->description,
+                        'payment_number' => $method->payment_number,
+                        'payment_name' => $method->payment_name,
+                        'is_system' => (bool) $method->is_system,
+                        'is_active' => (bool) $method->is_active,
+                        'sort_order' => $method->sort_order,
+                    ],
+                    'payer_name' => $payment->payer_name,
+                    'payment_reference' => $payment->payment_reference,
+                    'status' => $payment->status,
+                    'reference' => $payment->reference,
+                    'provider_reference' => $payment->provider_reference,
+                    'initiated_by' => $payment->initiated_by,
+                    'initiated_at' => $payment->initiated_at?->toIso8601String(),
+                    'paid_at' => $payment->paid_at?->toIso8601String(),
+                    'failure_reason' => $payment->failure_reason,
+                ];
+            }),
+
             // Phase 9.1 — dispatched regional deliveries carry their ticket.
             'dispatcher_ticket' => $this->whenLoaded('dispatcherTicket', function () {
                 return new DispatcherTicketResource($this->dispatcherTicket);

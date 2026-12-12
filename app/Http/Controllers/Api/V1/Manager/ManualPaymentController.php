@@ -45,6 +45,7 @@ class ManualPaymentController extends Controller
         $query = Payment::with([
             'delivery:id,tracking_id,status,service_type,pickup_branch_id',
             'initiatedBy:id,name,email',
+            'paymentMethod:id,name',
         ])
             ->whereIn('method', [Payment::METHOD_CASH, Payment::METHOD_MANUAL])
             ->where('status', Payment::STATUS_PENDING)
@@ -61,6 +62,10 @@ class ManualPaymentController extends Controller
                 'amount' => (float) $payment->amount,
                 'currency' => $payment->currency,
                 'method' => $payment->method,
+                'payment_method_id' => $payment->payment_method_id,
+                'payment_method_name' => $payment->paymentMethod?->name,
+                'payer_name' => $payment->payer_name,
+                'payment_reference' => $payment->payment_reference,
                 'stage' => $payment->stage,
                 'status' => $payment->status,
                 'initiated_at' => $payment->initiated_at?->toIso8601String(),
@@ -145,7 +150,7 @@ class ManualPaymentController extends Controller
             );
         }
 
-        $model = Payment::with('delivery')
+        $model = Payment::with(['delivery', 'paymentMethod:id,name'])
             ->where('id', $paymentId)
             ->whereIn('method', [Payment::METHOD_CASH, Payment::METHOD_MANUAL])
             ->whereHas('delivery', fn ($q) => $q->where('pickup_branch_id', $branchId))
@@ -168,6 +173,10 @@ class ManualPaymentController extends Controller
             'amount' => (float) $payment->amount,
             'currency' => $payment->currency,
             'method' => $payment->method,
+            'payment_method_id' => $payment->payment_method_id,
+            'payment_method_name' => $payment->paymentMethod?->name,
+            'payer_name' => $payment->payer_name,
+            'payment_reference' => $payment->payment_reference,
             'stage' => $payment->stage,
             'initiated_by' => $payment->initiated_by,  // ← was missing
             'status' => $payment->status,

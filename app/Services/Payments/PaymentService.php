@@ -5,6 +5,7 @@ namespace App\Services\Payments;
 use App\Models\ClickPesaCallback;
 use App\Models\Delivery;
 use App\Models\Payment;
+use App\Models\PaymentMethod;
 use App\Models\PaymentTransaction;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
@@ -178,6 +179,12 @@ class PaymentService
      * Does NOT call ClickPesa. The row sits at `pending` until a Manager
      * approves or rejects. Delivery stays `pending_payment` until approval
      * cascades through `markDeliveryPaidIfComplete()`.
+     *
+     * Newer clients identify the chosen catalogue entry via $paymentMethod
+     * and supply proof-of-payment fields ($amountPaid, $payerName,
+     * $paymentReference) which the Manager cross-checks before approving.
+     * When no catalogue method is given (legacy callers), the recorded
+     * amount falls back to the stage's due amount.
      */
     public function initiateManualPayment(
         Delivery $delivery,
@@ -185,6 +192,10 @@ class PaymentService
         string $method,
         string $stage = Payment::STAGE_FULL,
         ?string $notes = null,
+        ?PaymentMethod $paymentMethod = null,
+        ?float $amountPaid = null,
+        ?string $payerName = null,
+        ?string $paymentReference = null,
     ): Payment {
         if (! in_array($method, [Payment::METHOD_CASH, Payment::METHOD_MANUAL], true)) {
             throw PaymentException::invalidStage($method);
@@ -194,16 +205,24 @@ class PaymentService
             throw PaymentException::invalidStage($stage);
         }
 
+        if ($paymentMethod !== null && ($paymentMethod->is_system || ! $paymentMethod->is_active)) {
+            throw new PaymentException(
+                'The selected payment method is not available.',
+                422,
+                ['payment_method_id' => $paymentMethod->id],
+            );
+        }
+
         if ($delivery->status !== Delivery::STATUS_PENDING_PAYMENT) {
             throw PaymentException::deliveryNotPayable($delivery->status);
         }
 
-        $amount = $this->amountForStage($delivery, $stage);
+        $amount = $amountPaid ?? $this->amountForStage($delivery, $stage);
         if ($amount <= 0) {
             throw PaymentException::invalidAmount($stage);
         }
 
-        $payment = DB::transaction(function () use ($delivery, $initiator, $amount, $stage, $method, $notes) {
+        $payment = DB::transaction(function () use ($delivery, $initiator, $amount, $stage, $method, $notes, $paymentMethod, $payerName, $paymentReference) {
             // Block if any pending payment already exists for this tuple —
             // regardless of method. Prevents a Distributor from opening a
             // manual payment while a ClickPesa USSD is still in flight.
@@ -231,6 +250,9 @@ class PaymentService
                 'amount' => $amount,
                 'currency' => $delivery->currency ?? 'TZS',
                 'method' => $method,
+                'payment_method_id' => $paymentMethod?->id,
+                'payer_name' => $payerName,
+                'payment_reference' => $paymentReference,
                 'status' => Payment::STATUS_PENDING,
                 'initiated_by' => $initiator->id,
                 'initiated_at' => now(),
@@ -248,8 +270,11 @@ class PaymentService
             status: 'success',
             request: [
                 'method' => $method,
+                'payment_method_id' => $paymentMethod?->id,
                 'stage' => $stage,
                 'amount' => $amount,
+                'payer_name' => $payerName,
+                'payment_reference' => $paymentReference,
                 'notes' => $notes,
             ],
             response: ['pending_manager_approval' => true],
@@ -264,6 +289,8 @@ class PaymentService
                 'amount' => $payment->amount,
                 'stage' => $stage,
                 'method' => $method,
+                'payment_method' => $paymentMethod?->name,
+                'payer_name' => $payerName,
                 'notes' => $notes,
             ],
         );
