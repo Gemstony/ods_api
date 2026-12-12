@@ -148,7 +148,7 @@ class PaymentMethodController extends Controller
         return $slug;
     }
 
-    private function serialize(PaymentMethod $method): array
+    protected function serialize(PaymentMethod $method): array
     {
         return [
             'id' => $method->id,

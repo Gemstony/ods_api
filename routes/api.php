@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Distributor\DashboardController as DistributorDa
 use App\Http\Controllers\Api\V1\Distributor\DeliveryController as DistributorDeliveryController;
 use App\Http\Controllers\Api\V1\Distributor\DisputeController as DistributorDisputeController;
 use App\Http\Controllers\Api\V1\Distributor\PaymentController as DistributorPaymentController;
+use App\Http\Controllers\Api\V1\Distributor\PaymentMethodController as DistributorPaymentMethodController;
 use App\Http\Controllers\Api\V1\Distributor\RewardsController as DistributorRewardsController;
 use App\Http\Controllers\Api\V1\Distributor\VerificationController as DistributorVerificationController;
 use App\Http\Controllers\Api\V1\HealthController;
@@ -226,6 +227,7 @@ Route::prefix('v1')->group(function () {
             Route::get('branches', [DistributorBranchController::class, 'index']);
 
             // Payments
+            Route::get('payment-methods', [DistributorPaymentMethodController::class, 'index']);
             Route::post('payments/initiate', [DistributorPaymentController::class, 'initiate']);
             Route::post('payments/manual', [DistributorPaymentController::class, 'manual']);
             Route::get('payments/{payment}', [DistributorPaymentController::class, 'show']);
