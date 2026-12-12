@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\Manager\ManagerPricingConfigController;
 use App\Http\Controllers\Api\V1\Manager\ManagerSettingsController;
 use App\Http\Controllers\Api\V1\Manager\ManagerStaffController;
 use App\Http\Controllers\Api\V1\Manager\ManualPaymentController as ManagerManualPaymentController;
+use App\Http\Controllers\Api\V1\Manager\PaymentMethodController as ManagerPaymentMethodController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\Owner\BranchController;
 use App\Http\Controllers\Api\V1\Owner\BranchManagerController;
@@ -162,6 +163,10 @@ Route::prefix('v1')->group(function () {
             Route::put('settings', [ManagerSettingsController::class, 'bulkUpdate']);
             Route::get('pricing-config', [ManagerPricingConfigController::class, 'show']);
             Route::put('pricing-config', [ManagerPricingConfigController::class, 'update']);
+
+            // Payment methods (system methods are protected by the controller)
+            Route::apiResource('payment-methods', ManagerPaymentMethodController::class)
+                ->only(['index', 'store', 'update', 'destroy']);
 
             // Staff
             Route::get('staff', [ManagerStaffController::class, 'index']);
