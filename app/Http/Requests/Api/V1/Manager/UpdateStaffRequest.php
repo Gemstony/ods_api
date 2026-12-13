@@ -19,7 +19,7 @@ use Illuminate\Validation\Rule;
  * `dispatcher_enabled`).
  *
  * Only `name`, `phone`, and role-specific operational fields are
- * editable. Email, role, and branch are immutable here.
+ * editable. Role and branch are immutable here.
  */
 class UpdateStaffRequest extends FormRequest
 {
@@ -45,7 +45,7 @@ class UpdateStaffRequest extends FormRequest
             // Throwing ModelNotFoundException gives the standard 404
             // envelope handled in bootstrap/app.php — identical to the
             // response a manager would get for a nonexistent ID.
-            throw (new ModelNotFoundException())->setModel(User::class);
+            throw (new ModelNotFoundException)->setModel(User::class);
         }
 
         return true;
@@ -60,6 +60,7 @@ class UpdateStaffRequest extends FormRequest
 
         $rules = [
             'name' => ['required', 'string', 'min:2', 'max:100'],
+            'email' => ['sometimes', 'required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($target->id)],
             'phone' => [
                 'required',
                 'string',
@@ -90,6 +91,6 @@ class UpdateStaffRequest extends FormRequest
 
     public function messages(): array
     {
-        return (new StoreStaffRequest())->messages();
+        return (new StoreStaffRequest)->messages();
     }
 }

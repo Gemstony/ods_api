@@ -183,6 +183,9 @@ class UserController extends Controller
             'name' => $request->input('name'),
             'phone' => $request->input('phone'),
         ];
+        if ($request->has('email')) {
+            $updates['email'] = $request->input('email');
+        }
 
         if ($user->hasRole(Role::RIDER)) {
             $updates['nida'] = $request->input('nida');

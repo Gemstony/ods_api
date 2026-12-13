@@ -374,6 +374,41 @@ class UserControllerTest extends TestCase
             ->assertJsonPath('data.phone', '0722222222');
     }
 
+    public function test_owner_can_change_any_users_email_without_changing_their_role(): void
+    {
+        $owner = $this->owner();
+        $target = User::factory()->role(Role::DISTRIBUTOR)->create();
+
+        $this->actingAs($owner, 'api')
+            ->putJson("/api/v1/owner/users/{$target->id}", [
+                'name' => $target->name,
+                'phone' => $target->phone,
+                'email' => 'corrected@ods.test',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.email', 'corrected@ods.test');
+
+        $this->assertDatabaseHas('users', ['id' => $target->id, 'email' => 'corrected@ods.test']);
+    }
+
+    public function test_owner_cannot_assign_another_users_email(): void
+    {
+        $owner = $this->owner();
+        $target = User::factory()->role(Role::MANAGER)->create();
+        $existing = User::factory()->role(Role::RIDER)->create();
+
+        $this->actingAs($owner, 'api')
+            ->putJson("/api/v1/owner/users/{$target->id}", [
+                'name' => $target->name,
+                'phone' => $target->phone,
+                'email' => $existing->email,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('email');
+
+        $this->assertDatabaseHas('users', ['id' => $target->id, 'email' => $target->email]);
+    }
+
     public function test_update_rejects_branch_change_for_manager(): void
     {
         $owner = $this->owner();

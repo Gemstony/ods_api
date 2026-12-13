@@ -287,6 +287,43 @@ class ManagerStaffControllerTest extends TestCase
             ->assertJsonPath('data.phone', '0722222222');
     }
 
+    public function test_manager_can_correct_own_branch_staff_email(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = $this->manager($branch);
+        $staff = User::factory()->role(Role::RECEIVER)->atBranch($branch)->create();
+
+        $this->actingAs($manager, 'api')
+            ->putJson("/api/v1/manager/staff/{$staff->id}", [
+                'name' => $staff->name,
+                'phone' => $staff->phone,
+                'email' => 'corrected@ods.test',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.email', 'corrected@ods.test');
+
+        $this->assertDatabaseHas('users', ['id' => $staff->id, 'email' => 'corrected@ods.test']);
+    }
+
+    public function test_manager_cannot_assign_another_users_email(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = $this->manager($branch);
+        $staff = User::factory()->role(Role::RECEIVER)->atBranch($branch)->create();
+        $existing = User::factory()->role(Role::RIDER)->create();
+
+        $this->actingAs($manager, 'api')
+            ->putJson("/api/v1/manager/staff/{$staff->id}", [
+                'name' => $staff->name,
+                'phone' => $staff->phone,
+                'email' => $existing->email,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('email');
+
+        $this->assertDatabaseHas('users', ['id' => $staff->id, 'email' => $staff->email]);
+    }
+
     public function test_update_returns_404_for_other_branch_staff(): void
     {
         $own = Branch::factory()->create();

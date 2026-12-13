@@ -3,13 +3,14 @@
 namespace App\Http\Requests\Api\V1\Owner;
 
 use App\Models\Role;
+use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
  * Validation for updating a user's basic info.
  *
- * Email is immutable — changing it would require re-verification.
+ * Email may be corrected by the Owner, but must remain unique.
  * Role is immutable — use a dedicated endpoint when that's needed.
  * Password is immutable here — use `POST /owner/users/{user}/reset-password`.
  *
@@ -26,13 +27,14 @@ class UpdateUserRequest extends FormRequest
 
     public function rules(): array
     {
-        /** @var \App\Models\User $target */
+        /** @var User $target */
         $target = $this->route('user');
         $isRider = $target->hasRole(Role::RIDER);
         $isReceiver = $target->hasRole(Role::RECEIVER);
 
         $rules = [
             'name' => ['required', 'string', 'min:2', 'max:100'],
+            'email' => ['sometimes', 'required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($target->id)],
             'phone' => [
                 'required',
                 'string',
@@ -64,7 +66,7 @@ class UpdateUserRequest extends FormRequest
 
     public function messages(): array
     {
-        return (new StoreUserRequest())->messages() +
+        return (new StoreUserRequest)->messages() +
             ['phone.unique' => 'This phone number is already registered.'];
     }
 }
