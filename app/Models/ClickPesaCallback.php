@@ -27,15 +27,16 @@ class ClickPesaCallback extends Model
         'received_at',
         'processed_at',
         'processing_error',
+        'http_status',
     ];
 
     protected function casts(): array
     {
         return [
             'signature_valid' => 'boolean',
-            'payload'         => 'array',
-            'received_at'     => 'datetime',
-            'processed_at'    => 'datetime',
+            'payload' => 'array',
+            'received_at' => 'datetime',
+            'processed_at' => 'datetime',
         ];
     }
 

@@ -41,6 +41,7 @@ class InitiatePaymentRequest extends FormRequest
                     Payment::STAGE_TRANSPORT_FARE,
                 ]),
             ],
+            'amount' => ['nullable', 'numeric', 'gt:0'],
         ];
     }
 
@@ -48,7 +49,7 @@ class InitiatePaymentRequest extends FormRequest
     {
         return [
             'phone_number.regex' => 'Phone number must be in 255XXXXXXXXX format.',
-            'stage.in'           => 'Stage must be full, ods_fee, or transport_fare.',
+            'stage.in' => 'Stage must be full, ods_fee, or transport_fare.',
         ];
     }
 }

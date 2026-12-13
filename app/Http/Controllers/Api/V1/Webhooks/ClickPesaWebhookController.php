@@ -39,6 +39,9 @@ class ClickPesaWebhookController extends Controller
         $rawBody = $request->getContent() ?: '';
         $payload = json_decode($rawBody, true);
         if (! is_array($payload)) {
+            $this->persistCallback($request, ['raw_body' => $rawBody], false)
+                ->update(['processing_error' => 'Invalid JSON payload.', 'processed_at' => now(), 'http_status' => 422]);
+
             return $this->error('Invalid JSON payload.', null, 422);
         }
 
@@ -47,7 +50,9 @@ class ClickPesaWebhookController extends Controller
 
         if ($secret !== '' && ! $signatureValid) {
             // Log the rejection so we retain visibility, then 401.
-            $this->persistCallback($request, $payload, signatureValid: false);
+            $this->persistCallback($request, $payload, signatureValid: false)
+                ->update(['processing_error' => 'Invalid webhook signature.', 'processed_at' => now(), 'http_status' => 401]);
+
             return $this->error('Invalid webhook signature.', null, 401);
         }
 
@@ -61,9 +66,11 @@ class ClickPesaWebhookController extends Controller
             // replay from the DB.
             Log::error('ClickPesa webhook processing failed', [
                 'callback_id' => $callback->id,
-                'error'       => $e->getMessage(),
+                'error' => $e->getMessage(),
             ]);
         }
+
+        $callback->update(['http_status' => 200]);
 
         return $this->success(null, 'OK');
     }
@@ -93,15 +100,17 @@ class ClickPesaWebhookController extends Controller
     {
         $data = $payload['data'] ?? $payload;
 
+        $eventId = $data['eventId'] ?? null;
+
         return ClickPesaCallback::create([
-            'provider_event_id' => $data['id'] ?? ($data['eventId'] ?? null),
-            'event_type'        => $data['event'] ?? ($data['status'] ?? 'unknown'),
-            'payment_id'        => null,
-            'signature_valid'   => $signatureValid,
-            'payload'           => $payload,
-            'ip_address'        => $request->ip(),
-            'user_agent'        => $request->userAgent(),
-            'received_at'       => now(),
+            'provider_event_id' => is_string($eventId) ? $eventId : null,
+            'event_type' => $data['event'] ?? ($data['status'] ?? 'unknown'),
+            'payment_id' => null,
+            'signature_valid' => $signatureValid,
+            'payload' => $payload,
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+            'received_at' => now(),
         ]);
     }
 }

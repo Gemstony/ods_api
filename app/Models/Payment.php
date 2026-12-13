@@ -156,6 +156,8 @@ class Payment extends Model
             self::STATUS_COMPLETED,
             self::STATUS_CANCELLED,
             self::STATUS_REFUNDED,
+            self::STATUS_FAILED,
+            self::STATUS_EXPIRED,
         ], true);
     }
 

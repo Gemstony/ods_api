@@ -20,8 +20,8 @@ class ReconciliationServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
         config([
             'clickpesa.base_url' => 'https://sandbox.clickpesa.com',
             'clickpesa.client_id' => 'test-client',
@@ -45,6 +45,7 @@ class ReconciliationServiceTest extends TestCase
         $delivery = Delivery::factory()->create([
             'distributor_id' => $distributor->id,
             'status' => Delivery::STATUS_PENDING_PAYMENT,
+            'total_amount' => 5000,
         ]);
 
         return Payment::create([

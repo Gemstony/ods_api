@@ -54,7 +54,7 @@ class NotificationServiceTest extends TestCase
     }
 
     // ─── Basics ─────────────────────────────────────────────
-    public function test_notify_creates_row_and_marks_sent_for_in_app(): void
+    public function test_notify_creates_pending_row_for_delivery(): void
     {
         $user = $this->distributor();
 
@@ -70,9 +70,9 @@ class NotificationServiceTest extends TestCase
         $this->assertDatabaseHas('notifications', [
             'user_id' => $user->id,
             'type' => 'delivery.accepted',
-            'status' => 'sent',
+            'status' => 'pending',
         ]);
-        $this->assertNotNull($notification->sent_at);
+        $this->assertNull($notification->sent_at);
         $this->assertNotNull($notification->read_at === null ? 'still-unread' : 'unexpected');
     }
 
@@ -130,7 +130,7 @@ class NotificationServiceTest extends TestCase
     }
 
     // ─── Typed helpers ──────────────────────────────────────
-    public function test_delivery_assigned_notifies_rider_and_distributor(): void
+    public function test_delivery_assigned_notifies_rider_only(): void
     {
         $distributor = $this->distributor();
         $rider = $this->rider();
@@ -138,12 +138,12 @@ class NotificationServiceTest extends TestCase
 
         $this->service()->deliveryAssigned($delivery);
 
-        $this->assertSame(2, Notification::count());
+        $this->assertSame(1, Notification::count());
         $this->assertDatabaseHas('notifications', [
             'user_id' => $rider->id,
             'type' => 'delivery.assigned',
         ]);
-        $this->assertDatabaseHas('notifications', [
+        $this->assertDatabaseMissing('notifications', [
             'user_id' => $distributor->id,
             'type' => 'delivery.assigned',
         ]);

@@ -25,6 +25,8 @@ class DeliveryControllerTest extends TestCase
         parent::setUp();
         (new RoleSeeder)->run();
         (new PricingConfigSeeder)->run();
+        // Most creation cases need an open branch; explicit hours tests override this clock.
+        $this->travelTo(Carbon::parse('2026-07-06 10:00:00', 'Africa/Dar_es_Salaam'));
     }
 
     protected function distributor(): User

@@ -12,24 +12,31 @@ namespace App\Services\ClickPesa;
  */
 enum PaymentStatus: string
 {
-    case PENDING    = 'PENDING';
+    case PENDING = 'PENDING';
     case PROCESSING = 'PROCESSING';
-    case SUCCESS    = 'SUCCESS';
-    case SETTLED    = 'SETTLED';
-    case FAILED     = 'FAILED';
-    case UNKNOWN    = 'UNKNOWN';
+    case SUCCESS = 'SUCCESS';
+    case SETTLED = 'SETTLED';
+    case FAILED = 'FAILED';
+    case CANCELLED = 'CANCELLED';
+    case EXPIRED = 'EXPIRED';
+    case UNKNOWN = 'UNKNOWN';
 
     public static function fromString(?string $value): self
     {
         if ($value === null || $value === '') {
             return self::UNKNOWN;
         }
-        return self::tryFrom(strtoupper($value)) ?? self::UNKNOWN;
+
+        return match (strtoupper(trim($value))) {
+            'CANCELED' => self::CANCELLED,
+            'TIMEOUT', 'TIMED_OUT' => self::EXPIRED,
+            default => self::tryFrom(strtoupper(trim($value))) ?? self::UNKNOWN,
+        };
     }
 
     public function isTerminal(): bool
     {
-        return in_array($this, [self::SUCCESS, self::SETTLED, self::FAILED], true);
+        return in_array($this, [self::SUCCESS, self::SETTLED, self::FAILED, self::CANCELLED, self::EXPIRED], true);
     }
 
     public function isSuccess(): bool

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Payments;
 
+use App\Models\ClickPesaApiLog;
 use App\Models\Delivery;
 use App\Models\Payment;
 use App\Models\Role;
@@ -19,17 +20,17 @@ class PaymentControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        (new RoleSeeder())->run();
-        (new PricingConfigSeeder())->run();
+        (new RoleSeeder)->run();
+        (new PricingConfigSeeder)->run();
         config([
-            'clickpesa.base_url'          => 'https://sandbox.clickpesa.com',
-            'clickpesa.client_id'         => 'test-client',
-            'clickpesa.client_secret'     => 'test-secret',
-            'clickpesa.currency'          => 'TZS',
-            'clickpesa.timeout'           => 5,
-            'clickpesa.connect_timeout'   => 2,
+            'clickpesa.base_url' => 'https://sandbox.clickpesa.com',
+            'clickpesa.client_id' => 'test-client',
+            'clickpesa.client_secret' => 'test-secret',
+            'clickpesa.currency' => 'TZS',
+            'clickpesa.timeout' => 5,
+            'clickpesa.connect_timeout' => 2,
             'clickpesa.token_ttl_minutes' => 55,
-            'clickpesa.webhook_secret'    => 'whsec-test',
+            'clickpesa.webhook_secret' => 'whsec-test',
         ]);
     }
 
@@ -43,12 +44,12 @@ class PaymentControllerTest extends TestCase
     protected function pendingDelivery(User $distributor): Delivery
     {
         return Delivery::factory()->create([
-            'distributor_id'   => $distributor->id,
-            'service_type'     => Delivery::SERVICE_RECEIVE,
-            'status'           => Delivery::STATUS_PENDING_PAYMENT,
-            'total_amount'     => 5000,
+            'distributor_id' => $distributor->id,
+            'service_type' => Delivery::SERVICE_RECEIVE,
+            'status' => Delivery::STATUS_PENDING_PAYMENT,
+            'total_amount' => 5000,
             'ods_delivery_fee' => 5000,
-            'currency'         => 'TZS',
+            'currency' => 'TZS',
         ]);
     }
 
@@ -57,7 +58,7 @@ class PaymentControllerTest extends TestCase
         Http::fake([
             '*/third-parties/generate-token' => Http::response(['token' => 'Bearer t'], 200),
             '*/third-parties/payments/initiate-ussd-push-request' => Http::response([
-                'id'     => 'CP-123',
+                'id' => 'CP-123',
                 'status' => 'PENDING',
             ], 200),
         ]);
@@ -106,6 +107,88 @@ class PaymentControllerTest extends TestCase
             ]);
     }
 
+    public function test_initiation_audits_token_and_push_without_leaking_credentials(): void
+    {
+        $this->fakeProviderSuccess();
+        $distributor = $this->distributor();
+        $delivery = $this->pendingDelivery($distributor);
+        $response = $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/initiate', [
+                'delivery_id' => $delivery->id,
+            ])->assertCreated();
+
+        $logs = ClickPesaApiLog::orderBy('id')->get();
+        $this->assertCount(2, $logs);
+        $this->assertSame($logs[0]->correlation_id, $logs[1]->correlation_id);
+        $this->assertSame(200, $logs[0]->response_status);
+        $this->assertSame('***REDACTED***', $logs[0]->response_body['token']);
+        $this->assertSame('***REDACTED***', $logs[0]->request_headers['api-key']);
+        $this->assertSame($response->json('data.id'), $logs[1]->payment_id);
+        $this->assertSame('CP-123', $logs[1]->response_body['id']);
+        $this->assertSame('255***678', $logs[1]->request_body['phoneNumber']);
+        $this->assertNotNull($logs[1]->created_at);
+    }
+
+    public function test_uncertain_push_connection_keeps_payment_pending_to_prevent_double_charge(): void
+    {
+        Http::fake([
+            '*/third-parties/generate-token' => Http::response(['token' => 'Bearer t'], 200),
+            '*/third-parties/payments/initiate-ussd-push-request' => Http::failedConnection(),
+        ]);
+        $distributor = $this->distributor();
+        $delivery = $this->pendingDelivery($distributor);
+
+        $response = $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/initiate', [
+                'delivery_id' => $delivery->id,
+            ])->assertCreated()
+            ->assertJsonPath('data.status', 'processing');
+        $this->assertStringContainsString('did not confirm', $response->json('data.ussd.message'));
+        $this->assertDatabaseHas('clickpesa_api_logs', [
+            'payment_id' => $response->json('data.id'),
+            'response_status' => null,
+        ]);
+        $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/initiate', ['delivery_id' => $delivery->id])
+            ->assertStatus(409);
+    }
+
+    public function test_partial_ussd_push_settles_only_requested_amount_and_allows_remainder(): void
+    {
+        $this->fakeProviderSuccess();
+        $distributor = $this->distributor();
+        $delivery = $this->pendingDelivery($distributor);
+        $initiation = $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/initiate', [
+                'delivery_id' => $delivery->id,
+                'amount' => 2000,
+            ])->assertCreated()->assertJsonPath('data.amount', 2000);
+        $reference = $initiation->json('data.reference');
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'initiate-ussd')
+            && $request['amount'] == 2000);
+
+        $payload = ['data' => [
+            'orderReference' => $reference,
+            'status' => 'SUCCESS',
+            'amount' => 2000,
+            'currency' => 'TZS',
+        ]];
+        $raw = json_encode($payload);
+        $this->call('POST', '/api/v1/webhooks/clickpesa', [], [], [], [
+            'HTTP_X_ClickPesa_Signature' => hash_hmac('sha256', $raw, 'whsec-test'),
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+        ], $raw)->assertOk();
+        $this->assertSame('partial', $delivery->fresh()->payment_status);
+        $this->assertSame(3000.0, $delivery->fresh()->remaining_balance);
+        $this->assertSame(Delivery::STATUS_PENDING_PAYMENT, $delivery->fresh()->status);
+
+        $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/initiate', [
+                'delivery_id' => $delivery->id,
+            ])->assertCreated()->assertJsonPath('data.amount', 3000);
+    }
+
     public function test_initiate_uses_override_phone_number(): void
     {
         $this->fakeProviderSuccess();
@@ -114,7 +197,7 @@ class PaymentControllerTest extends TestCase
 
         $this->actingAs($distributor, 'api')
             ->postJson('/api/v1/distributor/payments/initiate', [
-                'delivery_id'  => $delivery->id,
+                'delivery_id' => $delivery->id,
                 'phone_number' => '255756111222',
             ])
             ->assertStatus(201);

@@ -382,10 +382,8 @@ class PaymentServiceTest extends TestCase
 
         $this->service()->syncPayment($transport);
 
-        // The fake provider returned PENDING; PaymentStatusMapper maps
-        // that to Payment::STATUS_PENDING. The sync therefore downgrades
-        // the seeded PROCESSING to PENDING (matches ClickPesa's state).
-        $this->assertSame(Payment::STATUS_PENDING, $transport->fresh()->status);
+        // A stale PENDING response cannot downgrade a processing attempt.
+        $this->assertSame(Payment::STATUS_PROCESSING, $transport->fresh()->status);
         $this->assertSame(Delivery::STATUS_PENDING_PAYMENT, $delivery->fresh()->status);
     }
 }

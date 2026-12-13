@@ -41,6 +41,7 @@ class PaymentController extends Controller
                 initiator: $user,
                 phoneNumber: $phone,
                 stage: $stage,
+                amountPaid: $request->filled('amount') ? (float) $request->input('amount') : null,
             );
         } catch (PaymentException $e) {
             return $this->error(
@@ -52,7 +53,11 @@ class PaymentController extends Controller
 
         return $this->success(
             data: $this->paymentPayload($payment, includeUssd: true),
-            message: 'USSD prompt sent. Enter your PIN on your phone to complete payment.',
+            message: ($payment->metadata['push_unconfirmed'] ?? false)
+                ? 'ClickPesa did not confirm the push request. Check your phone and refresh status before retrying.'
+                : ($payment->isFailed() || $payment->status === Payment::STATUS_CANCELLED
+                ? ($payment->failure_reason ?? 'ClickPesa could not send the USSD prompt.')
+                : 'USSD prompt sent. Enter your PIN on your phone to complete payment.'),
             status: 201,
         );
     }
@@ -209,8 +214,10 @@ class PaymentController extends Controller
             $raw = $payment->metadata['clickpesa_response'] ?? [];
             $payload['ussd'] = [
                 'provider_status' => $raw['status'] ?? 'PENDING',
-                'message' => $raw['message']
-                    ?? 'A USSD prompt has been sent to your phone. Enter your PIN to confirm.',
+                'message' => ($payment->metadata['push_unconfirmed'] ?? false)
+                    ? 'ClickPesa did not confirm the request. Check your phone and refresh status.'
+                    : ($raw['message']
+                        ?? 'A USSD prompt has been sent to your phone. Enter your PIN to confirm.'),
             ];
         }
 

@@ -43,6 +43,7 @@ class PaymentService
         User $initiator,
         string $phoneNumber,
         string $stage = Payment::STAGE_FULL,
+        ?float $amountPaid = null,
     ): Payment {
         if (! in_array($stage, [Payment::STAGE_FULL, Payment::STAGE_ODS_FEE, Payment::STAGE_TRANSPORT_FARE], true)) {
             throw PaymentException::invalidStage($stage);
@@ -52,20 +53,20 @@ class PaymentService
             throw PaymentException::deliveryNotPayable($delivery->status);
         }
 
-        $amount = $stage === Payment::STAGE_FULL
+        $amount = $amountPaid ?? ($stage === Payment::STAGE_FULL
             ? $delivery->remaining_balance
-            : $this->amountForStage($delivery, $stage);
+            : $this->amountForStage($delivery, $stage));
         if ($amount <= 0) {
             throw PaymentException::invalidAmount($stage);
         }
 
-        $payment = DB::transaction(function () use ($delivery, $initiator, $amount, $stage) {
+        $payment = DB::transaction(function () use ($delivery, $initiator, $amount, $amountPaid, $stage) {
             $lockedDelivery = Delivery::whereKey($delivery->id)->lockForUpdate()->firstOrFail();
             if ($lockedDelivery->status !== Delivery::STATUS_PENDING_PAYMENT) {
                 throw PaymentException::deliveryNotPayable($lockedDelivery->status);
             }
-            $amount = $stage === Payment::STAGE_FULL
-                ? $lockedDelivery->remaining_balance : $amount;
+            $amount = $amountPaid ?? ($stage === Payment::STAGE_FULL
+                ? $lockedDelivery->remaining_balance : $amount);
             $existing = Payment::where('delivery_id', $delivery->id)
                 ->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_PROCESSING])
                 ->lockForUpdate()
@@ -113,14 +114,19 @@ class PaymentService
                 ?? $response['reference']
                 ?? null;
 
-            $payment->update([
-                'status' => Payment::STATUS_PROCESSING,
-                'provider_reference' => is_string($providerRef) ? $providerRef : null,
-                'metadata' => [
-                    'clickpesa_response' => $response,
-                    'correlation_id' => $correlationId,
-                ],
-            ]);
+            DB::transaction(function () use ($payment, $providerRef, $response, $correlationId) {
+                $locked = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+                $locked->update([
+                    'status' => $locked->status === Payment::STATUS_PENDING
+                        ? Payment::STATUS_PROCESSING : $locked->status,
+                    'provider_reference' => is_string($providerRef) ? $providerRef : null,
+                    'metadata' => [
+                        'clickpesa_response' => $response,
+                        'correlation_id' => $correlationId,
+                    ],
+                ]);
+            });
+            $this->applyStatus($payment, PaymentStatus::fromString($response['status'] ?? null), $response);
 
             $this->recordTransaction(
                 payment: $payment,
@@ -145,11 +151,18 @@ class PaymentService
 
             return $payment->fresh();
         } catch (ClickPesaException $e) {
-            $payment->update([
-                'status' => Payment::STATUS_FAILED,
-                'failed_at' => now(),
-                'failure_reason' => substr($e->getMessage(), 0, 250),
-            ]);
+            $uncertainPush = $e->httpStatus === null
+                && $e->endpoint === '/third-parties/payments/initiate-ussd-push-request';
+            if ($uncertainPush && ! $payment->fresh()->isTerminal()) {
+                $payment->update(['status' => Payment::STATUS_PROCESSING,
+                    'metadata' => ['correlation_id' => $correlationId, 'push_unconfirmed' => true]]);
+            } elseif (! $payment->fresh()->isTerminal()) {
+                $payment->update([
+                    'status' => Payment::STATUS_FAILED,
+                    'failed_at' => now(),
+                    'failure_reason' => substr($e->getMessage(), 0, 250),
+                ]);
+            }
 
             $this->recordTransaction(
                 payment: $payment,
@@ -170,6 +183,10 @@ class PaymentService
                     'log_id' => $e->logId,
                 ],
             );
+
+            if ($uncertainPush) {
+                return $payment->fresh();
+            }
 
             throw PaymentException::providerError($e);
         }
@@ -497,7 +514,8 @@ class PaymentService
         $this->recordTransaction(
             payment: $payment,
             type: 'verify',
-            status: $result['status']->isSuccess() ? 'success' : 'pending',
+            status: $result['status']->isSuccess() ? 'success'
+                : ($result['status']->isTerminal() ? 'failed' : 'pending'),
             request: null,
             response: $result['raw'],
             error: null,
@@ -537,16 +555,20 @@ class PaymentService
         $callback->update(['payment_id' => $payment->id]);
 
         try {
-            $this->applyStatus($payment, PaymentStatus::fromString($statusRaw), $payload);
+            $changed = $this->applyStatus($payment, PaymentStatus::fromString($statusRaw), $payload);
 
-            $this->recordTransaction(
-                payment: $payment,
-                type: 'callback',
-                status: 'success',
-                request: null,
-                response: $payload,
-                error: null,
-            );
+            if ($changed) {
+                $this->recordTransaction(
+                    payment: $payment,
+                    type: 'callback',
+                    status: $payment->fresh()->status === Payment::STATUS_COMPLETED
+                        ? 'success'
+                        : ($payment->fresh()->isTerminal() ? 'failed' : 'pending'),
+                    request: null,
+                    response: $payload,
+                    error: null,
+                );
+            }
 
             $callback->update([
                 'processed_at' => now(),
@@ -585,11 +607,24 @@ class PaymentService
         $justFailed = false;
 
         DB::transaction(function () use ($payment, $newStatus, $providerPayload, &$changed, &$justCompleted, &$justFailed) {
-            Delivery::whereKey($payment->delivery_id)->lockForUpdate()->firstOrFail();
+            $delivery = Delivery::whereKey($payment->delivery_id)->lockForUpdate()->firstOrFail();
             /** @var Payment $locked */
             $locked = Payment::whereKey($payment->id)->lockForUpdate()->first();
             if (! PaymentStatusMapper::canTransition($locked->status, $newStatus)) {
                 return;
+            }
+            if ($newStatus === Payment::STATUS_COMPLETED) {
+                $data = $providerPayload['data'] ?? $providerPayload;
+                if (isset($data['amount']) && (! is_numeric($data['amount'])
+                    || abs((float) $data['amount'] - $locked->amount) > 0.001)) {
+                    throw new PaymentException('ClickPesa amount does not match the payment.', 422);
+                }
+                if (isset($data['currency']) && $data['currency'] !== $locked->currency) {
+                    throw new PaymentException('ClickPesa currency does not match the payment.', 422);
+                }
+                if ($locked->amount > $delivery->remaining_balance) {
+                    throw new PaymentException('Payment exceeds the remaining balance.', 422);
+                }
             }
 
             $changes = ['status' => $newStatus];
@@ -597,9 +632,14 @@ class PaymentService
                 $changes['paid_at'] = now();
                 $changes['failure_reason'] = null;
                 $justCompleted = true;
-            } elseif ($newStatus === Payment::STATUS_FAILED) {
+            } elseif (in_array($newStatus, [Payment::STATUS_FAILED, Payment::STATUS_CANCELLED, Payment::STATUS_EXPIRED], true)) {
                 $changes['failed_at'] = now();
-                $changes['failure_reason'] = $this->extractFailureReason($providerPayload);
+                $changes['failure_reason'] = $this->extractFailureReason($providerPayload)
+                    ?? match ($newStatus) {
+                        Payment::STATUS_CANCELLED => 'USSD prompt cancelled.',
+                        Payment::STATUS_EXPIRED => 'USSD prompt timed out.',
+                        default => 'Payment failed.',
+                    };
                 $justFailed = true;
             }
 

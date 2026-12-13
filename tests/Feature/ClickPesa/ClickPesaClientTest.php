@@ -9,6 +9,7 @@ use App\Services\ClickPesa\ClickPesaException;
 use App\Services\ClickPesa\PaymentStatus;
 use App\Services\ClickPesa\UssdPushRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -118,10 +119,15 @@ class ClickPesaClientTest extends TestCase
             '*/third-parties/generate-token' => Http::response(['error' => 'bad'], 200),
         ]);
 
-        $this->expectException(ClickPesaException::class);
-        $this->expectExceptionMessageMatches('/missing "token"/');
+        try {
+            $this->client()->ensureFreshToken();
+            $this->fail('Expected ClickPesaException');
+        } catch (ClickPesaException $e) {
+            $this->assertStringContainsString('missing "token"', $e->getMessage());
+        }
 
-        $this->client()->ensureFreshToken();
+        $log = ClickPesaApiLog::where('endpoint', '/third-parties/generate-token')->first();
+        $this->assertSame('bad', $log->response_body['error']);
     }
 
     // ─── Preview ────────────────────────────────────────────
@@ -292,6 +298,7 @@ class ClickPesaClientTest extends TestCase
         $this->assertStringStartsWith('***', $headers['client-id']);
         $this->assertStringNotContainsString('test-secret', json_encode($headers));
         $this->assertSame(200, $log->response_status);
+        $this->assertSame('***REDACTED***', $log->response_body['token']);
         $this->assertGreaterThanOrEqual(0, $log->duration_ms);
     }
 
@@ -341,7 +348,7 @@ class ClickPesaClientTest extends TestCase
         Http::fake([
             '*/third-parties/generate-token' => Http::response(['token' => 'Bearer t'], 200),
             '*/third-parties/payments/preview-ussd-push-request' => function () {
-                throw new \Illuminate\Http\Client\ConnectionException('Connection timed out');
+                throw new ConnectionException('Connection timed out');
             },
         ]);
 

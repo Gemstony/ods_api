@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\ClickPesaCallback;
-use App\Models\Delivery;
 use App\Models\Earning;
 use App\Models\Expense;
 use App\Models\Payment;
@@ -78,8 +77,8 @@ class FinanceSchemaTest extends TestCase
     public function test_payment_state_helpers(): void
     {
         $completed = Payment::factory()->completed()->create();
-        $failed    = Payment::factory()->failed()->create();
-        $pending   = Payment::factory()->create();
+        $failed = Payment::factory()->failed()->create();
+        $pending = Payment::factory()->create();
 
         $this->assertTrue($completed->isCompleted());
         $this->assertFalse($completed->isFailed());
@@ -101,23 +100,22 @@ class FinanceSchemaTest extends TestCase
     }
 
     // ─── ClickPesa callback idempotency ────────────────────────
-    public function test_clickpesa_callback_event_id_is_unique(): void
+    public function test_clickpesa_repeated_event_ids_are_retained_for_audit(): void
     {
         ClickPesaCallback::create([
             'provider_event_id' => 'EVT-001',
-            'event_type'        => 'payment.success',
-            'payload'           => ['x' => 1],
-            'received_at'       => now(),
+            'event_type' => 'payment.success',
+            'payload' => ['x' => 1],
+            'received_at' => now(),
         ]);
-
-        $this->expectException(\Illuminate\Database\QueryException::class);
 
         ClickPesaCallback::create([
             'provider_event_id' => 'EVT-001',
-            'event_type'        => 'payment.success',
-            'payload'           => ['x' => 1],
-            'received_at'       => now(),
+            'event_type' => 'payment.success',
+            'payload' => ['x' => 1],
+            'received_at' => now(),
         ]);
+        $this->assertSame(2, ClickPesaCallback::where('provider_event_id', 'EVT-001')->count());
     }
 
     // ─── Payouts ───────────────────────────────────────────────
@@ -137,8 +135,8 @@ class FinanceSchemaTest extends TestCase
 
     public function test_rider_and_dispatcher_earning_type_helpers(): void
     {
-        $riderBaseline  = Earning::factory()->create();
-        $riderBonus     = Earning::factory()->riderBonus()->create();
+        $riderBaseline = Earning::factory()->create();
+        $riderBonus = Earning::factory()->riderBonus()->create();
         $dispatcherFlat = Earning::factory()->dispatcherFlat()->create();
 
         $this->assertTrue($riderBaseline->isRiderEarning());
@@ -158,9 +156,9 @@ class FinanceSchemaTest extends TestCase
     public function test_negative_adjustment_is_valid(): void
     {
         $adjustment = Earning::factory()->create([
-            'type'   => Earning::TYPE_ADJUSTMENT,
+            'type' => Earning::TYPE_ADJUSTMENT,
             'amount' => -250.00,
-            'notes'  => 'Clawback for cancelled delivery',
+            'notes' => 'Clawback for cancelled delivery',
         ]);
 
         $this->assertSame(-250.00, $adjustment->amount);
@@ -173,8 +171,8 @@ class FinanceSchemaTest extends TestCase
         $owner = User::factory()->create();
         $expense = Expense::factory()->create([
             'recorded_by' => $owner->id,
-            'category'    => Expense::CATEGORY_FUEL,
-            'amount'      => 50000.00,
+            'category' => Expense::CATEGORY_FUEL,
+            'amount' => 50000.00,
         ]);
 
         $this->assertSame($owner->id, $expense->recordedBy->id);

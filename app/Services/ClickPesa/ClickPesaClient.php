@@ -56,10 +56,6 @@ class ClickPesaClient
     /**
      * Ensure a valid token exists in the cache, calling the auth
      * endpoint if necessary. Returns the full "Bearer ..." string.
-     */
-       /**
-     * Ensure a valid token exists in the cache, calling the auth
-     * endpoint if necessary. Returns the full "Bearer ..." string.
      *
      * Throws ClickPesaException if credentials are not configured —
      * this is the first point where the integration actually needs
@@ -70,8 +66,7 @@ class ClickPesaClient
     {
         if ($this->clientId === '' || $this->clientSecret === '') {
             throw new ClickPesaException(
-                'ClickPesa credentials are not configured. '
-                . 'Set CLICKPESA_CLIENT_ID and CLICKPESA_CLIENT_SECRET in .env.'
+                'Sorry This Payment Service is not available at the moment. Please try again later.'
             );
         }
 
@@ -87,8 +82,8 @@ class ClickPesaClient
             path: '/third-parties/generate-token',
             headers: [
                 'client-id' => $this->clientId,
-                'api-key'   => $this->clientSecret,
-                'Accept'    => 'application/json',
+                'api-key' => $this->clientSecret,
+                'Accept' => 'application/json',
             ],
             body: null,
             correlationId: $correlationId,
@@ -154,7 +149,7 @@ class ClickPesaClient
     ): array {
         $response = $this->callAuthenticated(
             method: 'GET',
-            path: '/third-parties/payments/' . rawurlencode($orderReference),
+            path: '/third-parties/payments/'.rawurlencode($orderReference),
             body: null,
             paymentId: $paymentId,
             triggeredBy: 'api',
@@ -163,11 +158,11 @@ class ClickPesaClient
 
         return [
             'order_reference' => $orderReference,
-            'status'          => PaymentStatus::fromString($response['status'] ?? null),
-            'amount'          => isset($response['amount']) ? (float) $response['amount'] : null,
-            'currency'        => $response['currency'] ?? null,
-            'provider_id'     => $response['id'] ?? null,
-            'raw'             => $response,
+            'status' => PaymentStatus::fromString($response['status'] ?? null),
+            'amount' => isset($response['amount']) ? (float) $response['amount'] : null,
+            'currency' => $response['currency'] ?? null,
+            'provider_id' => $response['id'] ?? null,
+            'raw' => $response,
         ];
     }
 
@@ -217,8 +212,8 @@ class ClickPesaClient
                 path: $path,
                 headers: [
                     'Authorization' => $token,
-                    'Accept'        => 'application/json',
-                    'Content-Type'  => 'application/json',
+                    'Accept' => 'application/json',
+                    'Content-Type' => 'application/json',
                 ],
                 body: $body,
                 correlationId: $correlationId,
@@ -240,8 +235,8 @@ class ClickPesaClient
                 path: $path,
                 headers: [
                     'Authorization' => $token,
-                    'Accept'        => 'application/json',
-                    'Content-Type'  => 'application/json',
+                    'Accept' => 'application/json',
+                    'Content-Type' => 'application/json',
                 ],
                 body: $body,
                 correlationId: $correlationId,
@@ -266,9 +261,9 @@ class ClickPesaClient
         string $triggeredBy,
         array $query = [],
     ): array {
-        $url = rtrim($this->baseUrl, '/') . $path;
+        $url = rtrim($this->baseUrl, '/').$path;
         if (! empty($query)) {
-            $url .= '?' . http_build_query($query);
+            $url .= '?'.http_build_query($query);
         }
 
         $start = microtime(true);
@@ -285,14 +280,14 @@ class ClickPesaClient
                 ? $request->get($url)
                 : $request->post($url, $body ?? []);
         } catch (ConnectionException $e) {
-            $errorMessage = 'Connection error: ' . $e->getMessage();
+            $errorMessage = 'Connection error: '.$e->getMessage();
             $thrown = new ClickPesaException(
                 message: $errorMessage,
                 endpoint: $path,
                 previous: $e,
             );
         } catch (Throwable $e) {
-            $errorMessage = 'Unexpected HTTP error: ' . $e->getMessage();
+            $errorMessage = 'Unexpected HTTP error: '.$e->getMessage();
             $thrown = new ClickPesaException(
                 message: $errorMessage,
                 endpoint: $path,
@@ -301,6 +296,16 @@ class ClickPesaClient
         }
 
         $durationMs = (int) round((microtime(true) - $start) * 1000);
+        if ($response !== null && ! $response->successful()) {
+            $errorMessage = $this->extractErrorMessage($response->json(), $response->status());
+        }
+
+        $responseBody = $response?->json();
+        if ($path === '/third-parties/generate-token'
+            && is_array($responseBody)
+            && isset($responseBody['token'])) {
+            $responseBody['token'] = '***REDACTED***';
+        }
 
         $log = $this->writeLog(
             correlationId: $correlationId,
@@ -310,7 +315,7 @@ class ClickPesaClient
             requestHeaders: $headers,
             requestBody: $body,
             responseStatus: $response?->status(),
-            responseBody: $response?->json(),
+            responseBody: $responseBody,
             responseHeaders: $response?->headers(),
             errorMessage: $errorMessage,
             durationMs: $durationMs,
@@ -364,19 +369,19 @@ class ClickPesaClient
         string $triggeredBy,
     ): ClickPesaApiLog {
         return ClickPesaApiLog::create([
-            'correlation_id'   => $correlationId,
-            'method'           => $method,
-            'endpoint'         => $path,
-            'full_url'         => $fullUrl,
-            'request_headers'  => $this->redactHeaders($requestHeaders),
-            'request_body'     => $this->redactBody($requestBody),
-            'response_status'  => $responseStatus,
-            'response_body'    => $responseBody,
+            'correlation_id' => $correlationId,
+            'method' => $method,
+            'endpoint' => $path,
+            'full_url' => $fullUrl,
+            'request_headers' => $this->redactHeaders($requestHeaders),
+            'request_body' => $this->redactBody($requestBody),
+            'response_status' => $responseStatus,
+            'response_body' => $responseBody,
             'response_headers' => $responseHeaders,
-            'error_message'    => $errorMessage,
-            'duration_ms'      => $durationMs,
-            'payment_id'       => $paymentId,
-            'triggered_by'     => $triggeredBy,
+            'error_message' => $errorMessage,
+            'duration_ms' => $durationMs,
+            'payment_id' => $paymentId,
+            'triggered_by' => $triggeredBy,
         ]);
     }
 
@@ -396,6 +401,7 @@ class ClickPesaClient
                 $out[$key] = $value;
             }
         }
+
         return $out;
     }
 
@@ -408,6 +414,7 @@ class ClickPesaClient
         if (isset($out['phoneNumber']) && is_string($out['phoneNumber'])) {
             $out['phoneNumber'] = $this->maskPhone($out['phoneNumber']);
         }
+
         // orderReference intentionally NOT redacted (decision confirmed).
         return $out;
     }
@@ -417,7 +424,8 @@ class ClickPesaClient
         if (strlen($phone) < 6) {
             return '***';
         }
-        return substr($phone, 0, 3) . '***' . substr($phone, -3);
+
+        return substr($phone, 0, 3).'***'.substr($phone, -3);
     }
 
     private function maskBearer(string $header): string
@@ -429,7 +437,8 @@ class ClickPesaClient
         if (strlen($token) <= 8) {
             return 'Bearer ***';
         }
-        return 'Bearer ***.' . substr($token, -8);
+
+        return 'Bearer ***.'.substr($token, -8);
     }
 
     private function maskSuffix(string $value, int $visibleChars): string
@@ -437,7 +446,8 @@ class ClickPesaClient
         if (strlen($value) <= $visibleChars) {
             return '***';
         }
-        return '***' . substr($value, -$visibleChars);
+
+        return '***'.substr($value, -$visibleChars);
     }
 
     private function extractErrorMessage(?array $body, int $status): string
@@ -449,6 +459,7 @@ class ClickPesaClient
         if (is_string($message) && $message !== '') {
             return "ClickPesa {$status}: {$message}";
         }
+
         return "ClickPesa HTTP {$status}";
     }
 }

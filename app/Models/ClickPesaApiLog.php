@@ -21,8 +21,6 @@ class ClickPesaApiLog extends Model
      */
     protected $table = 'clickpesa_api_logs';
 
-    public $timestamps = false;
-
     protected $fillable = [
         'correlation_id',
         'method',
@@ -44,14 +42,14 @@ class ClickPesaApiLog extends Model
     protected function casts(): array
     {
         return [
-            'request_headers'  => 'array',
-            'request_body'     => 'array',
-            'response_body'    => 'array',
+            'request_headers' => 'array',
+            'request_body' => 'array',
+            'response_body' => 'array',
             'response_headers' => 'array',
-            'response_status'  => 'integer',
-            'duration_ms'      => 'integer',
-            'created_at'       => 'datetime',
-            'updated_at'       => 'datetime',
+            'response_status' => 'integer',
+            'duration_ms' => 'integer',
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

@@ -192,6 +192,10 @@ class Delivery extends Model
             return 'paid';
         }
 
+        if ($this->amount_paid > 0) {
+            return 'partial';
+        }
+
         $latest = $this->latestPayment;
         if ($latest?->status === Payment::STATUS_PENDING || $latest?->status === Payment::STATUS_PROCESSING) {
             return 'pending_verification';
@@ -201,7 +205,7 @@ class Delivery extends Model
             return 'rejected';
         }
 
-        return $this->amount_paid > 0 ? 'partial' : 'unpaid';
+        return 'unpaid';
     }
 
     public function verificationCodes(): HasMany
