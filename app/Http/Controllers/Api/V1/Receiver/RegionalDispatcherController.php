@@ -52,7 +52,9 @@ class RegionalDispatcherController extends Controller
                 'distributor:id,name,phone',
                 'pickupBranch:id,name,address',
                 'dispatcherTicket.dispatcher:id,name',
+                'latestPayment',
             ])
+            ->withSum('completedPayments', 'amount')
             ->orderByDesc('created_at');
 
         $defaultStatuses = [
@@ -110,6 +112,9 @@ class RegionalDispatcherController extends Controller
             return $model;
         }
 
+        $model->load(['latestPayment.paymentMethod', 'payments.paymentMethod']);
+        $model->loadSum('completedPayments', 'amount');
+
         return $this->success(new DeliveryResource($model), 'OK');
     }
 
@@ -134,6 +139,9 @@ class RegionalDispatcherController extends Controller
                 ],
                 422,
             );
+        }
+        if ($model->payment_status !== 'paid') {
+            return $this->error('Cannot assign an order with an outstanding balance.', null, 422);
         }
 
         $oldStatus = $model->status;
@@ -184,6 +192,10 @@ class RegionalDispatcherController extends Controller
                 ],
                 422,
             );
+        }
+
+        if ($model->payment_status !== 'paid') {
+            return $this->error('Cannot dispatch an order with an outstanding balance.', null, 422);
         }
 
         if ($model->dispatcherTicket !== null) {

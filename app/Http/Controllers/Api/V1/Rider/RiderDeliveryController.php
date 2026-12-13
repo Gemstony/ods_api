@@ -41,7 +41,8 @@ class RiderDeliveryController extends Controller
 
         $query = Delivery::query()
             ->where('rider_id', $riderId)
-            ->with(['items', 'distributor', 'pickupBranch'])
+            ->with(['items', 'distributor', 'pickupBranch', 'latestPayment'])
+            ->withSum('completedPayments', 'amount')
             ->orderByDesc('created_at');
 
         if ($request->filled('status')) {
@@ -104,6 +105,7 @@ class RiderDeliveryController extends Controller
             'distributor',
             'pickupBranch',
             'latestPayment.paymentMethod',
+            'payments.paymentMethod',
         ])
             ->where('rider_id', $request->user()->id)
             ->where('id', $delivery)

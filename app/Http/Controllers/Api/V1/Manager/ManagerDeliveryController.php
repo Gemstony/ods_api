@@ -51,7 +51,9 @@ class ManagerDeliveryController extends Controller
                 'rider:id,name',
                 'dispatcherTicket.dispatcher:id,name',
                 'pendingManualPayment',
+                'latestPayment',
             ])
+            ->withSum('completedPayments', 'amount')
             ->orderByDesc('created_at');
 
         // Accept comma-separated statuses so the client can express
@@ -134,7 +136,9 @@ class ManagerDeliveryController extends Controller
             'dispatcherTicket.dispatcher:id,name',
             'pendingManualPayment',
             'latestPayment.paymentMethod',
+            'payments.paymentMethod',
         ])
+            ->withSum('completedPayments', 'amount')
             ->where('pickup_branch_id', $branchId)
             ->where('id', $delivery)
             ->first();

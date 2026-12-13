@@ -51,7 +51,9 @@ class ManagerPackagesController extends Controller
             'pickupBranch:id,name,address',
             'rider:id,name',
             'pendingManualPayment',
+            'latestPayment',
         ])
+            ->withSum('completedPayments', 'amount')
             ->where('pickup_branch_id', $branchId)
             ->whereIn('service_type', [
                 Delivery::SERVICE_RECEIVE,

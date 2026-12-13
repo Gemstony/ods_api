@@ -30,7 +30,7 @@ class ManualPaymentController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Payment::with([
-            'delivery:id,tracking_id,status,service_type,pickup_branch_id',
+            'delivery' => fn ($query) => $query->withSum('completedPayments', 'amount'),
             'initiatedBy:id,name,email',
             'paymentMethod:id,name',
         ])
@@ -59,6 +59,9 @@ class ManualPaymentController extends Controller
                     'tracking_id' => $payment->delivery->tracking_id,
                     'service_type' => $payment->delivery->service_type,
                     'status' => $payment->delivery->status,
+                    'total_amount' => (float) $payment->delivery->total_amount,
+                    'amount_paid' => $payment->delivery->amount_paid,
+                    'remaining_balance' => $payment->delivery->remaining_balance,
                 ],
                 'initiated_by' => $payment->initiatedBy === null ? null : [
                     'id' => $payment->initiatedBy->id,
@@ -140,7 +143,7 @@ class ManualPaymentController extends Controller
 
     private function payload(Payment $payment): array
     {
-        $delivery = $payment->delivery;
+        $delivery = $payment->delivery?->fresh();
 
         return [
             'id' => $payment->id,
@@ -156,12 +159,17 @@ class ManualPaymentController extends Controller
             'initiated_by' => $payment->initiated_by,  // ← was missing
             'status' => $payment->status,
             'failure_reason' => $payment->failure_reason,
+            'rejection_reason' => $payment->status === Payment::STATUS_FAILED ? $payment->failure_reason : null,
             'paid_at' => $payment->paid_at?->toIso8601String(),
             'failed_at' => $payment->failed_at?->toIso8601String(),
             'delivery' => $delivery === null ? null : [
                 'id' => $delivery->id,
                 'tracking_id' => $delivery->tracking_id,
                 'status' => $delivery->status,
+                'total_amount' => (float) $delivery->total_amount,
+                'amount_paid' => $delivery->amount_paid,
+                'remaining_balance' => $delivery->remaining_balance,
+                'payment_status' => $delivery->payment_status,
             ],
         ];
     }

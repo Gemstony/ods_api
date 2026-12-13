@@ -40,7 +40,8 @@ class ReceiverPackageController extends Controller
         $query = Delivery::query()
             ->where('pickup_branch_id', $branchId)
             ->where('service_type', Delivery::SERVICE_RECEIVE)
-            ->with(['items', 'rider:id,name,phone'])
+            ->with(['items', 'rider:id,name,phone', 'latestPayment'])
+            ->withSum('completedPayments', 'amount')
             ->orderByDesc('created_at');
 
         $defaultStatuses = [
@@ -98,6 +99,9 @@ class ReceiverPackageController extends Controller
         if ($model instanceof JsonResponse) {
             return $model;
         }
+
+        $model->load(['latestPayment.paymentMethod', 'payments.paymentMethod']);
+        $model->loadSum('completedPayments', 'amount');
 
         return $this->success(new DeliveryResource($model), 'OK');
     }

@@ -52,8 +52,8 @@ class PaymentException extends RuntimeException
     public static function duplicatePending(Payment $existing): self
     {
         return new self(
-            'A payment for this delivery/stage is already pending. '
-            . 'Refresh its status instead of initiating again.',
+            'A payment for this delivery is already pending. '
+            .'Refresh its status instead of initiating again.',
             409,
             ['existing_payment_id' => $existing->id, 'reference' => $existing->reference],
         );
@@ -71,12 +71,12 @@ class PaymentException extends RuntimeException
     public static function providerError(ClickPesaException $e): self
     {
         return new self(
-            'ClickPesa rejected the request: ' . $e->getMessage(),
+            'ClickPesa rejected the request: '.$e->getMessage(),
             502,
             [
                 'http_status' => $e->httpStatus,
-                'log_id'      => $e->logId,
-                'endpoint'    => $e->endpoint,
+                'log_id' => $e->logId,
+                'endpoint' => $e->endpoint,
             ],
             $e,
         );

@@ -5,6 +5,7 @@ namespace Tests\Feature\Assignment;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -57,12 +58,19 @@ class AssignmentServiceTest extends TestCase
 
     protected function batchedReceive(Branch $branch, array $overrides = []): Delivery
     {
-        return Delivery::factory()->create(array_merge([
+        $delivery = Delivery::factory()->create(array_merge([
             'pickup_branch_id' => $branch->id,
             'service_type' => Delivery::SERVICE_RECEIVE,
             'status' => Delivery::STATUS_BATCHED,
             'rider_id' => null,
         ], $overrides));
+        Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $delivery->distributor_id,
+            'amount' => $delivery->total_amount,
+        ]);
+
+        return $delivery;
     }
 
     // ─── No-ops ─────────────────────────────────────────────

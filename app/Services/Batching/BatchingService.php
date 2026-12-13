@@ -157,6 +157,7 @@ class BatchingService
 
                     if (
                         $delivery === null
+                        || $delivery->payment_status !== 'paid'
                         || ! $this->isBranchOpenForDelivery($delivery, $branches, $localTime)
                     ) {
                         continue;

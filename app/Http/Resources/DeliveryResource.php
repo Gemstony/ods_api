@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Delivery;
+use App\Models\Payment;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -81,6 +82,12 @@ class DeliveryResource extends JsonResource
             'total_amount' => $this->total_amount === null
                 ? null
                 : (float) $this->total_amount,
+            'amount_paid' => $this->amount_paid,
+            'total_paid' => $this->amount_paid,
+            'remaining_balance' => $this->remaining_balance,
+            'payment_status' => $this->payment_status,
+            'rejection_reason' => $this->payment_status === 'rejected'
+                ? $this->latestPayment?->failure_reason : null,
             'currency' => $this->currency,
 
             'rider_id' => $this->rider_id,
@@ -136,47 +143,15 @@ class DeliveryResource extends JsonResource
                 fn () => $this->pendingManualPayment !== null,
             ),
 
-            // Latest payment attempt — lets detail screens show how the
-            // delivery was paid (method, destination number, payer, …).
+            // Keep the legacy single-payment field for older clients.
             'payment' => $this->whenLoaded('latestPayment', function () {
                 $payment = $this->latestPayment;
-                if ($payment === null) {
-                    return null;
-                }
 
-                $method = $payment->paymentMethod;
-
-                return [
-                    'id' => $payment->id,
-                    'delivery_id' => $payment->delivery_id,
-                    'stage' => $payment->stage,
-                    'amount' => (float) $payment->amount,
-                    'currency' => $payment->currency,
-                    'method' => $payment->method,
-                    'payment_method_id' => $payment->payment_method_id,
-                    'payment_method_name' => $method?->name,
-                    'payment_method' => $method === null ? null : [
-                        'id' => $method->id,
-                        'name' => $method->name,
-                        'slug' => $method->slug,
-                        'description' => $method->description,
-                        'payment_number' => $method->payment_number,
-                        'payment_name' => $method->payment_name,
-                        'is_system' => (bool) $method->is_system,
-                        'is_active' => (bool) $method->is_active,
-                        'sort_order' => $method->sort_order,
-                    ],
-                    'payer_name' => $payment->payer_name,
-                    'payment_reference' => $payment->payment_reference,
-                    'status' => $payment->status,
-                    'reference' => $payment->reference,
-                    'provider_reference' => $payment->provider_reference,
-                    'initiated_by' => $payment->initiated_by,
-                    'initiated_at' => $payment->initiated_at?->toIso8601String(),
-                    'paid_at' => $payment->paid_at?->toIso8601String(),
-                    'failure_reason' => $payment->failure_reason,
-                ];
+                return $payment === null ? null : $this->paymentPayload($payment);
             }),
+            'payments' => $this->whenLoaded('payments', fn () => $this->payments
+                ->map(fn (Payment $payment) => $this->paymentPayload($payment, history: true))
+                ->all()),
 
             // Phase 9.1 — dispatched regional deliveries carry their ticket.
             'dispatcher_ticket' => $this->whenLoaded('dispatcherTicket', function () {
@@ -210,5 +185,51 @@ class DeliveryResource extends JsonResource
         $base['available_actions'] = $availableActions;
 
         return $base;
+    }
+
+    private function paymentPayload(Payment $payment, bool $history = false): array
+    {
+        $method = $payment->paymentMethod;
+        $isRejected = $payment->status === Payment::STATUS_FAILED
+            && in_array($payment->method, [Payment::METHOD_CASH, Payment::METHOD_MANUAL], true);
+
+        return [
+            'id' => $payment->id,
+            'delivery_id' => $payment->delivery_id,
+            'stage' => $payment->stage,
+            'amount' => (float) $payment->amount,
+            'currency' => $payment->currency,
+            'method' => $payment->method,
+            'payment_method_id' => $payment->payment_method_id,
+            'payment_method_name' => $method?->name,
+            'payment_method' => $method === null ? null : [
+                'id' => $method->id,
+                'name' => $method->name,
+                'slug' => $method->slug,
+                'description' => $method->description,
+                'payment_number' => $method->payment_number,
+                'payment_name' => $method->payment_name,
+                'is_system' => (bool) $method->is_system,
+                'is_active' => (bool) $method->is_active,
+                'sort_order' => $method->sort_order,
+            ],
+            'payer_name' => $payment->payer_name,
+            'payment_reference' => $payment->payment_reference,
+            'status' => $history ? match (true) {
+                $payment->status === Payment::STATUS_COMPLETED => 'approved',
+                $isRejected => 'rejected',
+                in_array($payment->status, [Payment::STATUS_PENDING, Payment::STATUS_PROCESSING], true) => 'pending',
+                default => $payment->status,
+            } : $payment->status,
+            'raw_status' => $payment->status,
+            'reference' => $payment->reference,
+            'provider_reference' => $payment->provider_reference,
+            'initiated_by' => $payment->initiated_by,
+            'initiated_at' => $payment->initiated_at?->toIso8601String(),
+            'paid_at' => $payment->paid_at?->toIso8601String(),
+            'failed_at' => $payment->failed_at?->toIso8601String(),
+            'failure_reason' => $payment->failure_reason,
+            'rejection_reason' => $isRejected ? $payment->failure_reason : null,
+        ];
     }
 }

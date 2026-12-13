@@ -5,6 +5,7 @@ namespace Tests\Feature\Batching;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -43,32 +44,50 @@ class BatchingServiceTest extends TestCase
 
     protected function receivePaid(Branch $branch, array $overrides = []): Delivery
     {
-        return Delivery::factory()->create(array_merge([
+        $delivery = Delivery::factory()->create(array_merge([
             'pickup_branch_id' => $branch->id,
             'service_type' => Delivery::SERVICE_RECEIVE,
             'status' => Delivery::STATUS_PAID,
         ], $overrides));
+        $this->settle($delivery);
+
+        return $delivery;
     }
 
     protected function regionalPaid(Branch $branch, array $overrides = []): Delivery
     {
-        return Delivery::factory()->create(array_merge([
+        $delivery = Delivery::factory()->create(array_merge([
             'pickup_branch_id' => $branch->id,
             'service_type' => Delivery::SERVICE_REGIONAL,
             'status' => Delivery::STATUS_PAID,
             'bus_cargo_fare' => 3500,
         ], $overrides));
+        $this->settle($delivery);
+
+        return $delivery;
     }
 
     protected function sendPaid(float $lat = -6.79, float $lng = 39.20, array $overrides = []): Delivery
     {
-        return Delivery::factory()->create(array_merge([
+        $delivery = Delivery::factory()->create(array_merge([
             'pickup_branch_id' => null,
             'service_type' => Delivery::SERVICE_SEND,
             'status' => Delivery::STATUS_PAID,
             'destination_latitude' => $lat,
             'destination_longitude' => $lng,
         ], $overrides));
+        $this->settle($delivery);
+
+        return $delivery;
+    }
+
+    protected function settle(Delivery $delivery): void
+    {
+        Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $delivery->distributor_id,
+            'amount' => $delivery->total_amount,
+        ]);
     }
 
     // ─── Toggle ─────────────────────────────────────────────
@@ -143,6 +162,18 @@ class BatchingServiceTest extends TestCase
         $this->assertStringStartsWith('BATCH-KRK-01-', $fresh->batch_id);
         $this->assertNotNull($fresh->batch_window_start);
         $this->assertNotNull($fresh->batch_window_end);
+    }
+
+    public function test_does_not_batch_a_delivery_with_an_outstanding_balance(): void
+    {
+        $branch = $this->branch();
+        $delivery = $this->receivePaid($branch);
+        $delivery->completedPayments()->update(['amount' => 500]);
+
+        $result = $this->service()->batchPendingDeliveries();
+
+        $this->assertSame(0, $result->deliveriesBatched);
+        $this->assertSame(Delivery::STATUS_PAID, $delivery->fresh()->status);
     }
 
     public function test_waits_for_branch_active_day_before_batching(): void

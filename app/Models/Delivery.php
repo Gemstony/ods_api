@@ -163,6 +163,47 @@ class Delivery extends Model
         return $this->hasOne(Payment::class)->latestOfMany();
     }
 
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class)
+            ->orderBy('initiated_at')
+            ->orderBy('id');
+    }
+
+    public function completedPayments(): HasMany
+    {
+        return $this->hasMany(Payment::class)->where('status', Payment::STATUS_COMPLETED);
+    }
+
+    public function getAmountPaidAttribute(): float
+    {
+        return (float) ($this->attributes['completed_payments_sum_amount']
+            ?? $this->completedPayments()->sum('amount'));
+    }
+
+    public function getRemainingBalanceAttribute(): float
+    {
+        return max(0, round((float) $this->total_amount - $this->amount_paid, 2));
+    }
+
+    public function getPaymentStatusAttribute(): string
+    {
+        if ($this->remaining_balance <= 0 && (float) $this->total_amount > 0) {
+            return 'paid';
+        }
+
+        $latest = $this->latestPayment;
+        if ($latest?->status === Payment::STATUS_PENDING || $latest?->status === Payment::STATUS_PROCESSING) {
+            return 'pending_verification';
+        }
+        if ($latest?->status === Payment::STATUS_FAILED
+            && in_array($latest->method, [Payment::METHOD_CASH, Payment::METHOD_MANUAL], true)) {
+            return 'rejected';
+        }
+
+        return $this->amount_paid > 0 ? 'partial' : 'unpaid';
+    }
+
     public function verificationCodes(): HasMany
     {
         return $this->hasMany(VerificationCode::class);
@@ -197,7 +238,8 @@ class Delivery extends Model
     // ─── Status helpers ───────────────────────────────────────
     public function isPaid(): bool
     {
-        return $this->status !== self::STATUS_PENDING_PAYMENT;
+        return $this->status !== self::STATUS_PENDING_PAYMENT
+            && $this->payment_status === 'paid';
     }
 
     public function isDelivered(): bool

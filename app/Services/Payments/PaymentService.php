@@ -52,14 +52,21 @@ class PaymentService
             throw PaymentException::deliveryNotPayable($delivery->status);
         }
 
-        $amount = $this->amountForStage($delivery, $stage);
+        $amount = $stage === Payment::STAGE_FULL
+            ? $delivery->remaining_balance
+            : $this->amountForStage($delivery, $stage);
         if ($amount <= 0) {
             throw PaymentException::invalidAmount($stage);
         }
 
         $payment = DB::transaction(function () use ($delivery, $initiator, $amount, $stage) {
+            $lockedDelivery = Delivery::whereKey($delivery->id)->lockForUpdate()->firstOrFail();
+            if ($lockedDelivery->status !== Delivery::STATUS_PENDING_PAYMENT) {
+                throw PaymentException::deliveryNotPayable($lockedDelivery->status);
+            }
+            $amount = $stage === Payment::STAGE_FULL
+                ? $lockedDelivery->remaining_balance : $amount;
             $existing = Payment::where('delivery_id', $delivery->id)
-                ->where('stage', $stage)
                 ->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_PROCESSING])
                 ->lockForUpdate()
                 ->first();
@@ -68,12 +75,11 @@ class PaymentService
                 throw PaymentException::duplicatePending($existing);
             }
 
-            $completed = Payment::where('delivery_id', $delivery->id)
-                ->where('stage', $stage)
-                ->where('status', Payment::STATUS_COMPLETED)
-                ->exists();
-            if ($completed) {
+            if ($lockedDelivery->remaining_balance <= 0) {
                 throw PaymentException::alreadyPaid($stage);
+            }
+            if ($amount > $lockedDelivery->remaining_balance) {
+                throw PaymentException::invalidAmount($stage);
             }
 
             return Payment::create([
@@ -217,17 +223,24 @@ class PaymentService
             throw PaymentException::deliveryNotPayable($delivery->status);
         }
 
-        $amount = $amountPaid ?? $this->amountForStage($delivery, $stage);
-        if ($amount <= 0) {
+        $amount = $amountPaid ?? ($stage === Payment::STAGE_FULL
+            ? $delivery->remaining_balance
+            : $this->amountForStage($delivery, $stage));
+        if ($amount <= 0 || $amount > $delivery->remaining_balance) {
             throw PaymentException::invalidAmount($stage);
         }
 
-        $payment = DB::transaction(function () use ($delivery, $initiator, $amount, $stage, $method, $notes, $paymentMethod, $payerName, $paymentReference) {
-            // Block if any pending payment already exists for this tuple —
-            // regardless of method. Prevents a Distributor from opening a
-            // manual payment while a ClickPesa USSD is still in flight.
+        $payment = DB::transaction(function () use ($delivery, $initiator, $amount, $amountPaid, $stage, $method, $notes, $paymentMethod, $payerName, $paymentReference) {
+            $lockedDelivery = Delivery::whereKey($delivery->id)->lockForUpdate()->firstOrFail();
+            if ($lockedDelivery->status !== Delivery::STATUS_PENDING_PAYMENT) {
+                throw PaymentException::deliveryNotPayable($lockedDelivery->status);
+            }
+            if ($amountPaid === null && $stage === Payment::STAGE_FULL) {
+                $amount = $lockedDelivery->remaining_balance;
+            }
+            // Only one payment attempt per delivery can be in flight, even
+            // when another stage or method was selected.
             $existing = Payment::where('delivery_id', $delivery->id)
-                ->where('stage', $stage)
                 ->whereIn('status', [Payment::STATUS_PENDING, Payment::STATUS_PROCESSING])
                 ->lockForUpdate()
                 ->first();
@@ -236,12 +249,12 @@ class PaymentService
                 throw PaymentException::duplicatePending($existing);
             }
 
-            $completed = Payment::where('delivery_id', $delivery->id)
-                ->where('stage', $stage)
-                ->where('status', Payment::STATUS_COMPLETED)
-                ->exists();
-            if ($completed) {
+            $remaining = $lockedDelivery->remaining_balance;
+            if ($remaining <= 0) {
                 throw PaymentException::alreadyPaid($stage);
+            }
+            if ($amount > $remaining) {
+                throw PaymentException::invalidAmount($stage);
             }
 
             return Payment::create([
@@ -330,10 +343,16 @@ class PaymentService
             );
         }
 
-        $payment->update([
-            'status' => Payment::STATUS_COMPLETED,
-            'paid_at' => now(),
-        ]);
+        DB::transaction(function () use ($payment) {
+            $delivery = Delivery::whereKey($payment->delivery_id)->lockForUpdate()->firstOrFail();
+            $locked = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== Payment::STATUS_PENDING || $locked->amount > $delivery->remaining_balance) {
+                throw new PaymentException('Payment is no longer payable.', 422);
+            }
+            $locked->update(['status' => Payment::STATUS_COMPLETED, 'paid_at' => now()]);
+            $this->markDeliveryPaidIfComplete($delivery->id);
+        });
+        $payment->refresh();
 
         $this->recordTransaction(
             payment: $payment,
@@ -358,9 +377,6 @@ class PaymentService
                 'approved_by' => $approver->id,
             ],
         );
-
-        // Cascades to delivery.paid if all stages are complete.
-        $this->markDeliveryPaidIfComplete($payment->delivery_id);
 
         try {
             $this->notifications->paymentCompleted($payment->fresh());
@@ -396,11 +412,19 @@ class PaymentService
             );
         }
 
-        $payment->update([
-            'status' => Payment::STATUS_FAILED,
-            'failed_at' => now(),
-            'failure_reason' => substr($reason, 0, 250),
-        ]);
+        DB::transaction(function () use ($payment, $reason) {
+            Delivery::whereKey($payment->delivery_id)->lockForUpdate()->firstOrFail();
+            $locked = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== Payment::STATUS_PENDING) {
+                throw new PaymentException('Payment is no longer pending.', 422);
+            }
+            $locked->update([
+                'status' => Payment::STATUS_FAILED,
+                'failed_at' => now(),
+                'failure_reason' => Str::limit($reason, 255, ''),
+            ]);
+        });
+        $payment->refresh();
 
         $this->recordTransaction(
             payment: $payment,
@@ -561,6 +585,7 @@ class PaymentService
         $justFailed = false;
 
         DB::transaction(function () use ($payment, $newStatus, $providerPayload, &$changed, &$justCompleted, &$justFailed) {
+            Delivery::whereKey($payment->delivery_id)->lockForUpdate()->firstOrFail();
             /** @var Payment $locked */
             $locked = Payment::whereKey($payment->id)->lockForUpdate()->first();
             if (! PaymentStatusMapper::canTransition($locked->status, $newStatus)) {
@@ -664,11 +689,8 @@ class PaymentService
                 return;
             }
 
-            $outstanding = Payment::where('delivery_id', $deliveryId)
-                ->where('status', '!=', Payment::STATUS_COMPLETED)
-                ->count();
-
-            if ($outstanding === 0) {
+            if ($delivery->total_amount !== null && $delivery->total_amount > 0
+                && $delivery->remaining_balance <= 0) {
                 $delivery->update(['status' => Delivery::STATUS_PAID]);
                 $this->auditLogger->log(
                     auth()->user(),

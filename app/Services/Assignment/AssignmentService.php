@@ -187,7 +187,7 @@ class AssignmentService
                             ->lockForUpdate()
                             ->first();
 
-                        if ($lockedDelivery !== null) {
+                        if ($lockedDelivery !== null && $lockedDelivery->payment_status === 'paid') {
                             $eligibleGroup[] = $lockedDelivery;
                         }
                     }
@@ -322,7 +322,7 @@ class AssignmentService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $canAssign = in_array($delivery->status, [
+            $canAssign = $delivery->payment_status === 'paid' && in_array($delivery->status, [
                 Delivery::STATUS_PAID,
                 Delivery::STATUS_BATCHED,
             ], true)

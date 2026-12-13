@@ -243,6 +243,165 @@ class ManualPaymentControllerTest extends TestCase
         );
     }
 
+    public function test_partial_approval_requires_a_second_payment_before_fulfillment(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = $this->manager($branch);
+        $distributor = $this->distributor();
+        $delivery = $this->delivery($distributor, $branch);
+        $method = PaymentMethod::factory()->create();
+
+        $first = $this->actingAs($distributor, 'api')
+            ->postJson('/api/v1/distributor/payments/manual', [
+                'delivery_id' => $delivery->id,
+                'payment_method_id' => $method->id,
+                'amount' => 2000,
+                'payer_name' => 'Juma Abdalla',
+            ])->assertStatus(201)->json('data.id');
+
+        $this->actingAs($manager, 'api')
+            ->getJson('/api/v1/manager/payments/pending')
+            ->assertJsonPath('data.data.0.delivery.remaining_balance', 5000);
+
+        $this->postJson("/api/v1/manager/payments/{$first}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.delivery.payment_status', 'partial')
+            ->assertJsonPath('data.delivery.remaining_balance', 3000);
+
+        $this->assertSame(Delivery::STATUS_PENDING_PAYMENT, $delivery->fresh()->status);
+
+        $this->actingAs($distributor, 'api')
+            ->getJson("/api/v1/distributor/deliveries/{$delivery->id}")
+            ->assertJsonPath('data.payment_status', 'partial')
+            ->assertJsonPath('data.amount_paid', 2000)
+            ->assertJsonPath('data.remaining_balance', 3000);
+
+        $this->postJson('/api/v1/distributor/payments/manual', [
+            'delivery_id' => $delivery->id,
+            'payment_method_id' => $method->id,
+            'amount' => 4000,
+            'payer_name' => 'Juma Abdalla',
+        ])->assertStatus(422);
+
+        $second = $this->postJson('/api/v1/distributor/payments/manual', [
+            'delivery_id' => $delivery->id,
+            'payment_method_id' => $method->id,
+            'amount' => 3000,
+            'payer_name' => 'Juma Abdalla',
+        ])->assertStatus(201)->json('data.id');
+
+        $this->actingAs($manager, 'api')
+            ->getJson('/api/v1/manager/payments/pending')
+            ->assertJsonPath('data.data.0.delivery.amount_paid', 2000)
+            ->assertJsonPath('data.data.0.delivery.remaining_balance', 3000);
+
+        $this->postJson("/api/v1/manager/payments/{$second}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.delivery.payment_status', 'paid');
+        $this->assertSame(Delivery::STATUS_PAID, $delivery->fresh()->status);
+    }
+
+    public function test_rejection_exposes_reason_and_allows_resubmission(): void
+    {
+        $branch = Branch::factory()->create();
+        $manager = $this->manager($branch);
+        $distributor = $this->distributor();
+        $delivery = $this->delivery($distributor, $branch);
+        $payment = $this->makePendingManualPayment($delivery, $distributor);
+
+        $this->actingAs($manager, 'api')
+            ->postJson("/api/v1/manager/payments/{$payment->id}/reject", [
+                'reason' => 'Receipt number not found',
+            ])->assertOk()
+            ->assertJsonPath('data.rejection_reason', 'Receipt number not found');
+
+        $this->actingAs($distributor, 'api')
+            ->getJson("/api/v1/distributor/deliveries/{$delivery->id}")
+            ->assertJsonPath('data.payment_status', 'rejected')
+            ->assertJsonPath('data.rejection_reason', 'Receipt number not found');
+
+        $this->postJson('/api/v1/distributor/payments/manual', [
+            'delivery_id' => $delivery->id,
+            'method' => 'cash',
+        ])->assertStatus(201);
+    }
+
+    public function test_delivery_details_include_every_payment_and_only_approved_amounts_in_total_paid(): void
+    {
+        $branch = Branch::factory()->create();
+        $distributor = $this->distributor();
+        $manager = $this->manager($branch);
+        $delivery = $this->delivery($distributor, $branch);
+        $delivery->update(['total_amount' => 2500]);
+        $method = PaymentMethod::factory()->create(['name' => 'Bank Transfer']);
+
+        $first = Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $distributor->id,
+            'initiated_at' => now()->subDays(3),
+            'amount' => 2000,
+            'method' => Payment::METHOD_MANUAL,
+            'payment_method_id' => $method->id,
+        ]);
+        $rejected = Payment::factory()->failed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $distributor->id,
+            'initiated_at' => now()->subDays(2),
+            'amount' => 500,
+            'method' => Payment::METHOD_MANUAL,
+            'failure_reason' => 'Receipt could not be verified',
+        ]);
+        $last = Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $distributor->id,
+            'initiated_at' => now()->subDay(),
+            'amount' => 500,
+            'method' => Payment::METHOD_CASH,
+        ]);
+
+        foreach ([
+            [$distributor, '/api/v1/distributor/deliveries/'],
+            [$manager, '/api/v1/manager/deliveries/'],
+        ] as [$user, $path]) {
+            $response = $this->actingAs($user, 'api')->getJson($path.$delivery->id);
+            $response->assertOk()
+                ->assertJsonPath('data.total_amount', 2500)
+                ->assertJsonPath('data.total_paid', 2500)
+                ->assertJsonPath('data.remaining_balance', 0)
+                ->assertJsonPath('data.payments.0.id', $first->id)
+                ->assertJsonPath('data.payments.0.amount', 2000)
+                ->assertJsonPath('data.payments.0.payment_method_name', 'Bank Transfer')
+                ->assertJsonPath('data.payments.0.status', 'approved')
+                ->assertJsonPath('data.payments.1.id', $rejected->id)
+                ->assertJsonPath('data.payments.1.status', 'rejected')
+                ->assertJsonPath('data.payments.1.rejection_reason', 'Receipt could not be verified')
+                ->assertJsonPath('data.payments.2.id', $last->id)
+                ->assertJsonPath('data.payments.2.status', 'approved')
+                ->assertJsonCount(3, 'data.payments');
+            $this->assertNotNull($response->json('data.payments.0.initiated_at'));
+        }
+    }
+
+    public function test_pending_payment_appears_in_detail_without_increasing_total_paid(): void
+    {
+        $branch = Branch::factory()->create();
+        $distributor = $this->distributor();
+        $delivery = $this->delivery($distributor, $branch);
+        Payment::factory()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $distributor->id,
+            'amount' => 2000,
+            'method' => Payment::METHOD_CASH,
+        ]);
+
+        $this->actingAs($distributor, 'api')
+            ->getJson("/api/v1/distributor/deliveries/{$delivery->id}")
+            ->assertOk()
+            ->assertJsonPath('data.total_paid', 0)
+            ->assertJsonPath('data.remaining_balance', 5000)
+            ->assertJsonPath('data.payments.0.status', 'pending');
+    }
+
     public function test_manager_reject_sets_failed_and_keeps_delivery_pending(): void
     {
         $branch = Branch::factory()->create();

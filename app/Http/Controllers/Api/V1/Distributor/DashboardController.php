@@ -90,7 +90,9 @@ class DashboardController extends Controller
                 'rider:id,name',
                 'dispatcherTicket.dispatcher:id,name',
                 'pendingManualPayment',
+                'latestPayment',
             ])
+            ->withSum('completedPayments', 'amount')
             ->orderByDesc('created_at')
             ->limit(3)
             ->get();

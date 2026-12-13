@@ -5,6 +5,7 @@ namespace Tests\Feature\Receiver;
 use App\Models\Branch;
 use App\Models\Delivery;
 use App\Models\DispatcherTicket;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\PricingConfigSeeder;
@@ -41,7 +42,7 @@ class RegionalDispatcherControllerTest extends TestCase
         string $status = Delivery::STATUS_BATCHED,
         float $busFare = 3500,
     ): Delivery {
-        return Delivery::factory()->create([
+        $delivery = Delivery::factory()->create([
             'pickup_branch_id' => $branch->id,
             'service_type' => Delivery::SERVICE_REGIONAL,
             'status' => $status,
@@ -50,6 +51,33 @@ class RegionalDispatcherControllerTest extends TestCase
             'destination_district' => 'Arusha City',
             'destination_bus_stop' => 'Nairobi Road Station',
         ]);
+        if ($status !== Delivery::STATUS_PENDING_PAYMENT) {
+            Payment::factory()->completed()->create([
+                'delivery_id' => $delivery->id,
+                'initiated_by' => $delivery->distributor_id,
+                'amount' => $delivery->total_amount,
+            ]);
+        }
+
+        return $delivery;
+    }
+
+    public function test_dispatch_rejects_an_underpaid_regional_delivery(): void
+    {
+        $branch = $this->branch();
+        $manager = $this->manager($branch);
+        $delivery = $this->makeRegional($branch, Delivery::STATUS_PAID);
+        $delivery->completedPayments()->update(['amount' => 500]);
+
+        $this->actingAs($manager, 'api')
+            ->postJson("/api/v1/manager/regional/{$delivery->id}/dispatch", [
+                'provider_name' => 'Bus Express',
+                'provider_type' => 'bus',
+                'ticket_number' => 'TEST-123',
+                'route_from' => 'Dar es Salaam',
+                'route_to' => 'Arusha',
+            ])
+            ->assertStatus(422);
     }
 
     // ─── Auth + gate ──────────────────────────────────────────

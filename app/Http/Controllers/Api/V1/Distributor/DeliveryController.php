@@ -58,7 +58,9 @@ class DeliveryController extends Controller
             'rider:id,name',
             'dispatcherTicket.dispatcher:id,name',
             'pendingManualPayment',
+            'latestPayment',
         ])
+            ->withSum('completedPayments', 'amount')
             ->where('distributor_id', $distributorId)
             ->orderByDesc('created_at');
 
@@ -136,7 +138,9 @@ class DeliveryController extends Controller
             'dispatcherTicket.dispatcher:id,name',
             'pendingManualPayment',
             'latestPayment.paymentMethod',
+            'payments.paymentMethod',
         ])
+            ->withSum('completedPayments', 'amount')
             ->where('distributor_id', $request->user()->id)
             ->where('id', $delivery)
             ->first();

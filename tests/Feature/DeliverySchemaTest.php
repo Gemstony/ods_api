@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Delivery;
 use App\Models\DeliveryItem;
 use App\Models\DispatcherTicket;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\VerificationCode;
@@ -68,8 +69,8 @@ class DeliverySchemaTest extends TestCase
     // ─── Service type helpers ──────────────────────────────────
     public function test_service_type_helpers(): void
     {
-        $receive  = Delivery::factory()->receive()->create();
-        $send     = Delivery::factory()->send()->create();
+        $receive = Delivery::factory()->receive()->create();
+        $send = Delivery::factory()->send()->create();
         $regional = Delivery::factory()->regional()->create();
 
         $this->assertTrue($receive->isReceive());
@@ -90,7 +91,7 @@ class DeliverySchemaTest extends TestCase
         $rider = User::factory()->role(Role::RIDER)->create();
         $delivery = Delivery::factory()->create([
             'distributor_id' => $distributor->id,
-            'rider_id'       => $rider->id,
+            'rider_id' => $rider->id,
         ]);
 
         $this->assertSame($distributor->id, $delivery->distributor->id);
@@ -154,7 +155,7 @@ class DeliverySchemaTest extends TestCase
         $this->assertSame(6, strlen($raw));
         $this->assertTrue($code->isUsable());
         $this->assertTrue($code->hashMatches($raw));
-        $this->assertFalse($code->hashMatches('000000' === $raw ? '111111' : '000000'));
+        $this->assertFalse($code->hashMatches($raw === '000000' ? '111111' : '000000'));
 
         $code->update(['verified_at' => now()]);
         $this->assertFalse($code->fresh()->isUsable());
@@ -185,6 +186,12 @@ class DeliverySchemaTest extends TestCase
         $paid = Delivery::factory()->paid()->create();
         $delivered = Delivery::factory()->delivered()->create();
 
+        $this->assertFalse($paid->isPaid());
+        Payment::factory()->completed()->create([
+            'delivery_id' => $paid->id,
+            'initiated_by' => $paid->distributor_id,
+            'amount' => $paid->total_amount,
+        ]);
         $this->assertTrue($paid->isPaid());
         $this->assertTrue($paid->isActive());
         $this->assertFalse($paid->isDelivered());

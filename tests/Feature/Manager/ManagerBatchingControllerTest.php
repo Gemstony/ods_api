@@ -4,6 +4,7 @@ namespace Tests\Feature\Manager;
 
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -42,11 +43,18 @@ class ManagerBatchingControllerTest extends TestCase
 
     protected function receivePaid(Branch $branch): Delivery
     {
-        return Delivery::factory()->create([
+        $delivery = Delivery::factory()->create([
             'pickup_branch_id' => $branch->id,
             'service_type' => Delivery::SERVICE_RECEIVE,
             'status' => Delivery::STATUS_PAID,
         ]);
+        Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $delivery->distributor_id,
+            'amount' => $delivery->total_amount,
+        ]);
+
+        return $delivery;
     }
 
     // ─── Auth ───────────────────────────────────────────────

@@ -4,6 +4,7 @@ namespace Tests\Feature\Manager;
 
 use App\Models\Branch;
 use App\Models\Delivery;
+use App\Models\Payment;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\PricingConfigSeeder;
@@ -50,12 +51,19 @@ class ManagerAssignmentControllerTest extends TestCase
 
     protected function batchedReceive(Branch $branch): Delivery
     {
-        return Delivery::factory()->create([
+        $delivery = Delivery::factory()->create([
             'pickup_branch_id' => $branch->id,
             'service_type' => Delivery::SERVICE_RECEIVE,
             'status' => Delivery::STATUS_BATCHED,
             'rider_id' => null,
         ]);
+        Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $delivery->distributor_id,
+            'amount' => $delivery->total_amount,
+        ]);
+
+        return $delivery;
     }
 
     // ─── Auth ───────────────────────────────────────────────
@@ -202,6 +210,11 @@ class ManagerAssignmentControllerTest extends TestCase
             'status' => Delivery::STATUS_PAID,
             'rider_id' => null,
         ]);
+        Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $delivery->distributor_id,
+            'amount' => $delivery->total_amount,
+        ]);
 
         $response = $this->actingAs($manager, 'api')
             ->postJson("/api/v1/manager/packages/{$delivery->id}/assign", [
@@ -224,6 +237,11 @@ class ManagerAssignmentControllerTest extends TestCase
             'service_type' => Delivery::SERVICE_SEND,
             'status' => Delivery::STATUS_PAID,
             'rider_id' => null,
+        ]);
+        Payment::factory()->completed()->create([
+            'delivery_id' => $delivery->id,
+            'initiated_by' => $delivery->distributor_id,
+            'amount' => $delivery->total_amount,
         ]);
 
         $response = $this->actingAs($manager, 'api')
